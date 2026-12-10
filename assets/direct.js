@@ -323,6 +323,20 @@
         els.newButton.addEventListener('click', resetChat);
         if (typeof shell.onNewBattle === 'function') shell.onNewBattle(resetChat);
 
+        // Enter sends; Shift+Enter inserts a new line.
+        els.input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                els.form.requestSubmit();
+            }
+        });
+        els.followupInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                els.followupForm.requestSubmit();
+            }
+        });
+
         loadModels();
     };
 

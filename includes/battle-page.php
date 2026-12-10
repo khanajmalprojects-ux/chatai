@@ -226,7 +226,7 @@ if (!function_exists('arena_page_script')) {
      */
     function arena_page_script(): array
     {
-        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js', 'assets/arena-switch.js'];
+        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js'];
     }
 }
 
@@ -290,7 +290,6 @@ if (!function_exists('arena_battle_page')) {
         // the composer cannot accept more than api/chat.php will keep.
         $promptMax = prompt_limit_for_arena($slug);
         $e = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        arena_skill_toolbar($slug);
         ?>
             <main class="page-content battle-page" id="main-content" data-arena="<?= $e($slug) ?>">
                 <section class="battle-landing" id="battle-landing" aria-labelledby="landing-title">
@@ -352,7 +351,7 @@ if (!function_exists('arena_battle_page')) {
                         <label class="sr-only" for="prompt-input">Message</label>
                         <textarea id="prompt-input" name="prompt" rows="3" maxlength="<?= $promptMax ?>" placeholder="<?= $e($copy['placeholder']) ?>" autocomplete="off"></textarea>
                         <div class="composer-footer">
-                            <p class="composer-hint"><kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd><span>to send</span></p>
+                            <p class="composer-hint"><kbd>Enter</kbd><span>to send</span><span class="hint-alt"> · Shift+Enter for a new line</span></p>
                             <div class="composer-actions">
                                 <span class="char-count" id="char-count" data-max="<?= $promptMax ?>">0 / <?= $promptMax ?></span>
                                 <button class="send-button" id="send-btn" type="submit" aria-label="Send prompt" disabled>

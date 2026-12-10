@@ -1119,7 +1119,7 @@
 
         els.promptInput.addEventListener('input', syncSendState);
         els.promptInput.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
                 els.promptForm.requestSubmit();
             }
@@ -1183,7 +1183,7 @@
         };
         els.followupInput.addEventListener('input', followupSync);
         els.followupInput.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
                 els.followupForm.requestSubmit();
             }
