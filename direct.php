@@ -4,7 +4,7 @@ arena_head(
     'Direct Chat — chataiopensource.com',
     'Talk directly to one named model. Direct chats are unranked and never affect the leaderboard.',
     'page-battle',
-    ['assets/response.js', 'assets/direct.js', 'assets/style-control.js'],
+    ['assets/response.js', 'assets/direct.js?v=2', 'assets/style-control.js'],
     'direct'
 );
 arena_sidebar('direct');

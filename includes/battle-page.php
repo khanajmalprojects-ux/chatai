@@ -226,7 +226,7 @@ if (!function_exists('arena_page_script')) {
      */
     function arena_page_script(): array
     {
-        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js'];
+        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js?v=2'];
     }
 }
 
