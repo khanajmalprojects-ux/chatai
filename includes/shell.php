@@ -263,13 +263,7 @@ if (!function_exists('arena_sidebar')) {
         $links = [
             'agent' => ['href' => 'agent.php', 'icon' => 'code', 'label' => 'Agent'],
             'battle' => ['href' => 'index.php', 'icon' => 'swords', 'label' => 'Battle'],
-            'leaderboard' => ['href' => 'leaderboard.php', 'icon' => 'trophy', 'label' => 'Leaderboard'],
-            'models' => ['href' => 'search.php', 'icon' => 'search', 'label' => 'Models'],
-            'explorer' => ['href' => 'explorer.php', 'icon' => 'chart', 'label' => 'Model Explorer'],
-            'workspace' => ['href' => 'workspace.php', 'icon' => 'chat', 'label' => 'Workspace'],
-            'sandbox' => ['href' => 'sandbox.php', 'icon' => 'code', 'label' => 'Sandbox'],
-            'compare' => ['href' => 'compare.php', 'icon' => 'columns', 'label' => 'Side-by-Side'],
-            'direct' => ['href' => 'direct.php', 'icon' => 'chat', 'label' => 'Direct Chat'],
+            'direct' => ['href' => 'direct.php', 'icon' => 'chat', 'label' => 'Chat'],
         ];
         ?>
         <aside class="sidebar" id="app-sidebar" aria-label="Primary navigation">

@@ -39,24 +39,37 @@ if ($prompt === null) {
 $stream = !empty($data['stream']);
 
 $model = null;
+$candidates = [];
 $modelId = validate_int($data['model_id'] ?? null, 1, 1000000);
 if ($modelId !== null) {
     $candidate = fetch_model($modelId);
     if ($candidate === null || (int) $candidate['active'] !== 1 || !model_has_key($candidate)) {
         json_error('Model not available.', 404);
     }
-    $model = $candidate;
+    $candidates = [$candidate];
 } else {
-    $ready = array_values(array_filter(
+    $candidates = array_values(array_filter(
         fetch_ready_models(),
         static fn (array $m): bool => ($m['model_type'] ?? 'chat') === 'chat'
     ));
-    if ($ready === []) {
+    if ($candidates === []) {
         json_error('No chat model is available for the agent.', 503);
     }
-    usort($ready, static fn (array $a, array $b): int => (float) ($b['elo_rating'] ?? 0) <=> (float) ($a['elo_rating'] ?? 0));
-    $model = $ready[0];
+    usort($candidates, static fn (array $a, array $b): int => (float) ($b['elo_rating'] ?? 0) <=> (float) ($a['elo_rating'] ?? 0));
 }
+
+// Prefer models not currently in a provider circuit-breaker cooldown, then fall
+// back across the next few warm candidates so one dead model does not fail the
+// whole run.
+require_once __DIR__ . '/../includes/provider_health.php';
+$warm = [];
+foreach ($candidates as $cand) {
+    if (!health_is_open((int) $cand['id'])) {
+        $warm[] = $cand;
+    }
+}
+$tries = $warm !== [] ? $warm : $candidates;
+$tries = array_slice($tries, 0, 3);
 
 $maxSteps = max(1, min(15, (int) ($data['max_steps'] ?? env_int('CHATAIOPS_AGENT_MAX_STEPS', 5))));
 
@@ -84,25 +97,42 @@ if ($stream) {
     };
 }
 
-$out = agent_run($model, $prompt, $config, $maxSteps, $emitStep);
+$out = null;
+$failedLast = null;
+foreach ($tries as $tryModel) {
+    $model = $tryModel;
+    $out = agent_run($model, $prompt, $config, $maxSteps, $emitStep);
+    if ($out['ok']) {
+        break;
+    }
+    $failedLast = $out['error'] ?? null;
+}
+
+if ($out === null) {
+    $out = ['ok' => false, 'answer' => '', 'steps' => [], 'error' => 'No model available.'];
+}
+
+$friendly = 'The agent could not reach a working model.'
+    . ($failedLast !== null ? ' (' . mb_strimwidth((string) $failedLast, 0, 160, '…') . ')' : '')
+    . ' Check that at least one chat model is active with a valid provider key, then try again.';
 
 $payload = [
     'ok' => true,
-    'answer' => $out['answer'],
-    'model' => model_display_name($model),
-    'model_id' => (int) $model['id'],
-    'steps_used' => $out['steps_used'] ?? count($out['steps']),
-    'steps' => $out['steps'],
+    'answer' => $out['answer'] ?? '',
+    'model' => $model !== null ? model_display_name($model) : 'agent',
+    'model_id' => $model !== null ? (int) $model['id'] : 0,
+    'steps_used' => $out['steps_used'] ?? count($out['steps'] ?? []),
+    'steps' => $out['steps'] ?? [],
 ];
 
 if (!$out['ok']) {
     $payload['ok'] = false;
-    $payload['error'] = $out['error'] ?? 'unknown error';
+    $payload['error'] = $friendly;
     if ($sse !== null) {
         $sse('done', $payload);
         exit;
     }
-    json_error('Model call failed: ' . ($out['error'] ?? 'unknown error'), 502);
+    json_error($friendly, 502);
 }
 
 if ($sse !== null) {
