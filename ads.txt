@@ -1,0 +1,10 @@
+# Authorized sellers for the ad networks actually loaded on this site (see
+# includes/shell.php): Monetag (script host 5gvci.com, network monetag.com) and
+# nap5k (nap5k.com).
+#
+# Replace the placeholders below with the real publisher and certification
+# authority IDs from each network's dashboard. Until then the file is an honest
+# scaffold — it names the right networks but carries no verified account, so ad
+# networks will treat it as unverified and payouts should not be expected.
+monetag.com, <MONETAG_PUBLISHER_ID>, DIRECT, <MONETAG_CERT_ID>
+nap5k.com, <NAP5K_PUBLISHER_ID>, DIRECT, <NAP5K_CERT_ID>

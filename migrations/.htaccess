@@ -1,0 +1,7 @@
+# chataiopensource - protect the migration runner.
+#
+# The .sql halves contain schema, and the .php halves contain DDL. Neither is
+# meant to be requested directly, and a .php half executed out of band would
+# run ALTER TABLE against the live database without the schema_migrations
+# bookkeeping that the runner performs.
+Require all denied

@@ -1,0 +1,11 @@
+# chataiopensource - protect the server-side include library.
+#
+# Every include defines functions the public pages depend on, so this is
+# requested only if something is probing for it. Denying it removes both the
+# information leak (file names, comments, docblocks) and the chance of a
+# misconfigured include being executed directly.
+#
+# The root .htaccess cannot do this with a <Directory> block: that directive is
+# not legal in a per-directory config and its presence makes Apache return 500
+# for the entire site. A nested .htaccess is the correct, legal mechanism.
+Require all denied

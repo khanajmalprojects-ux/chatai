@@ -1,0 +1,206 @@
+<?php
+/**
+ * Support — donations and paid setup/support help.
+ *
+ * Everything here is environment-gated: the payment buttons only appear when
+ * the matching Stripe Payment Link (or secondary funding link) is configured in
+ * .env. With none set, the page is an honest description with no payment UI.
+ */
+require_once __DIR__ . '/includes/shell.php';
+require_once __DIR__ . '/includes/monetize.php';
+require_once __DIR__ . '/includes/usage.php';
+require_once __DIR__ . '/includes/auth.php';
+$authUser = auth_user();
+
+$pageTitle = 'Support · chataiopensource.com';
+$pageDescription = 'How to support chataiopensource — one-time gifts and paid managed install & priority support help.';
+?>
+<?php arena_head($pageTitle, $pageDescription, 'page-battle', ['assets/app.js'], 'support', '', true); ?>
+<?php arena_sidebar('support'); ?>
+
+<main class="page-content doc-page" id="main-content">
+    <div class="page-width narrow">
+        <header class="page-hero compact">
+            <p class="page-eyebrow">Support</p>
+            <h1>Support chataiopensource</h1>
+            <p class="page-lede">The arena is free to use and open source. If it is useful to you, the most direct help is a one-time gift or paying for a managed setup — both go straight back into keeping the project running.</p>
+        </header>
+
+        <?php if ($authUser !== null): ?>
+            <section class="content-section">
+                <h2>Signed in</h2>
+                <p>Signed in as <strong><?= arena_escape($authUser['email']) ?></strong>. Your premium status follows this account on every device.</p>
+                <button class="button" id="auth-signout">Sign out</button>
+                <script>
+                    document.getElementById('auth-signout').addEventListener('click', function () {
+                        fetch('api/auth.php', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ action: 'logout' })
+                        }).then(function () { location.reload(); });
+                    });
+                </script>
+            </section>
+        <?php else: ?>
+            <section class="content-section">
+                <h2>Sign in</h2>
+                <p>Create a free account to carry your unlimited access across devices.</p>
+                <form id="auth-form" class="redeem-form">
+                    <input type="email" name="email" placeholder="Email" autocomplete="email" required>
+                    <input type="password" name="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
+                    <div class="auth-actions">
+                        <button type="submit" name="auth-action" value="login" class="button button-primary">Sign in</button>
+                        <button type="submit" name="auth-action" value="register" class="button">Create account</button>
+                    </div>
+                </form>
+                <p class="redeem-msg auth-msg" aria-live="polite"></p>
+                <script>
+                    (function () {
+                        var form = document.getElementById('auth-form');
+                        if (!form) return;
+                        var msg = form.querySelector('.auth-msg');
+                        var action = 'login';
+                        form.querySelectorAll('button[name="auth-action"]').forEach(function (b) {
+                            b.addEventListener('click', function () { action = b.value; });
+                        });
+                        form.addEventListener('submit', function (e) {
+                            e.preventDefault();
+                            var email = form.querySelector('input[name="email"]').value.trim();
+                            var password = form.querySelector('input[name="password"]').value;
+                            fetch('api/auth.php', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ action: action, email: email, password: password })
+                            }).then(function (r) {
+                                return r.json().then(function (j) {
+                                    if (!r.ok || !j.ok) throw new Error(j.error || 'Could not sign in.');
+                                    return j;
+                                });
+                            }).then(function () {
+                                location.reload();
+                            }).catch(function (err) {
+                                msg.textContent = err.message;
+                            });
+                        });
+                    })();
+                </script>
+            </section>
+        <?php endif; ?>
+
+        <section class="content-section">
+            <h2>Unlock unlimited chats</h2>
+            <p>Free users get <?= usage_free_limit() ?> chats per device. Redeem an access code to unlock unlimited chat<?= $authUser !== null ? ' on your account' : '' ?>.</p>
+            <form id="redeem-form" class="redeem-form">
+                <input type="text" name="code" placeholder="Enter your access code" autocomplete="off">
+                <button type="submit" class="button button-primary">Redeem</button>
+            </form>
+            <p class="redeem-msg" aria-live="polite"></p>
+            <script>
+                (function () {
+                    var form = document.getElementById('redeem-form');
+                    if (!form) return;
+                    var msg = form.querySelector('.redeem-msg');
+                    form.addEventListener('submit', function (e) {
+                        e.preventDefault();
+                        var input = form.querySelector('input[name="code"]');
+                        var code = (input.value || '').trim();
+                        if (!code) { msg.textContent = 'Enter your code.'; return; }
+                        fetch('api/redeem.php', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ code: code })
+                        }).then(function (r) {
+                            return r.json().then(function (j) {
+                                if (!r.ok || !j.ok) throw new Error(j.error || 'Could not redeem the code.');
+                                return j;
+                            });
+                        }).then(function (j) {
+                            msg.textContent = j.message || 'Unlimited chats unlocked!';
+                            input.disabled = true;
+                        }).catch(function (err) {
+                            msg.textContent = err.message;
+                        });
+                    });
+                })();
+            </script>
+        </section>
+
+        <?php if (monetize_donate_url() !== ''): ?>
+            <section class="content-section">
+                <h2>Give a one-time gift</h2>
+                <p>No accounts, no subscription — just a thank-you that helps cover hosting, model costs and time. Any amount is appreciated.</p>
+                <a class="button button-primary" href="<?= arena_escape(monetize_donate_url()) ?>" target="_blank" rel="noopener">Donate</a>
+            </section>
+        <?php endif; ?>
+
+        <?php if (monetize_upi_id() !== ''): ?>
+            <section class="content-section">
+                <h2>Donate via UPI (India)</h2>
+                <p>Pay directly to our UPI collect ID — instant, no gateway fees. Tap the button to open your UPI app, or scan the ID below.</p>
+                <p><?= arena_escape(monetize_upi_id()) ?></p>
+                <a class="button" href="<?= arena_escape(monetize_upi_deep_link()) ?>" target="_blank" rel="noopener">Pay via UPI</a>
+            </section>
+        <?php endif; ?>
+
+        <?php if (env('RAZORPAY_KEY_ID') !== null && env('RAZORPAY_KEY_ID') !== ''): ?>
+            <section class="content-section">
+                <h2>Donate via Razorpay</h2>
+                <p>Card, UPI, netbanking — instant, verified payments. Any amount is appreciated. Your unlimited access code is delivered right after payment.</p>
+                <form id="razorpay-form" class="razorpay-form">
+                    <input type="email" name="email" placeholder="Email for your access code" autocomplete="email" required>
+                    <button type="submit" class="button button-primary" data-razorpay-btn data-amount="10000">Donate ₹100</button>
+                </form>
+                <div id="razorpay-result" class="razorpay-result" hidden></div>
+            </section>
+            <script src="assets/razorpay.js"></script>
+            <script>
+                window.__RAZORPAY_KEY_ID = <?= json_encode(env('RAZORPAY_KEY_ID')) ?>;
+            </script>
+        <?php endif; ?>
+
+        <?php if (monetize_service_url() !== ''): ?>
+            <section class="content-section">
+                <h2>Managed install &amp; priority support</h2>
+                <p>Prefer not to set it up yourself? For a flat price I will get you self-hosted and answer your questions directly — deployment, custom models, tuning, and debugging.</p>
+                <div class="support-offer-grid">
+                    <div class="support-offer-card">
+                        <h3>Starter</h3>
+                        <p>Send, installed and verified on your server or VPS, with a walkthrough. Includes one support session.</p>
+                    </div>
+                    <div class="support-offer-card">
+                        <h3>Priority support</h3>
+                        <p>Direct help for a month: config changes, model setup, bug triage, and advice.</p>
+                    </div>
+                    <div class="support-offer-card">
+                        <h3>Custom build</h3>
+                        <p>Add a model, an arena, a branded look, or hook up your own providers.</p>
+                    </div>
+                </div>
+                <a class="button button-primary" href="<?= arena_escape(monetize_service_url()) ?>" target="_blank" rel="noopener">Book a managed install</a>
+            </section>
+        <?php endif; ?>
+
+        <?php if (monetize_alt_urls() !== []): ?>
+            <section class="content-section">
+                <h2>Other ways to chip in</h2>
+                <p class="action-links">
+                    <?php foreach (monetize_alt_urls() as $label => $url): ?>
+                        <a class="text-link" href="<?= arena_escape($url) ?>" target="_blank" rel="noopener"><?= arena_escape($label) ?></a>
+                    <?php endforeach; ?>
+                </p>
+            </section>
+        <?php endif; ?>
+
+        <div class="action-links">
+            <a href="how-it-works.php" class="text-link">How it works</a>
+            <span class="separator">·</span>
+            <a href="privacy.php" class="text-link">Privacy Policy</a>
+            <span class="separator">·</span>
+            <a href="terms.php" class="text-link">Terms of Service</a>
+            <span class="separator">·</span>
+            <a href="index.php" class="text-link">Start a battle</a>
+        </div>
+    </div>
+</main>
+
+<?php arena_foot(); ?>

@@ -1,0 +1,7 @@
+# chataiopensource - protect the regression harness.
+#
+# tests/run.php executes the whole suite, creates and deletes database rows, and
+# prints a detailed account of the internals. It aborts unless CHATAIOPS_DB_PATH
+# points at a throwaway database, which is a useful safety net but not a reason
+# to leave the endpoint reachable.
+Require all denied

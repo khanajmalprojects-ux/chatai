@@ -1,0 +1,7 @@
+# chataiopensource - protect the CLI tooling.
+#
+# tools/make_arena_page.php WRITES PHP source files into the project root when
+# run. Exposing it over HTTP turns a read-only site into one that can rewrite
+# its own pages. It is a command-line tool and has no business being reachable
+# as a URL.
+Require all denied

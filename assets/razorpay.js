@@ -1,0 +1,150 @@
+/* Razorpay Standard Checkout for donations + access-code delivery (support page). */
+(function () {
+    'use strict';
+
+    var form = document.getElementById('razorpay-form');
+    if (!form) {
+        return;
+    }
+    var btn = form.querySelector('[data-razorpay-btn]');
+    var result = document.getElementById('razorpay-result');
+    if (!btn || !result) {
+        return;
+    }
+
+    var keyId = window.__RAZORPAY_KEY_ID || '';
+    if (!keyId) {
+        return;
+    }
+
+    var emailInput = form.querySelector('input[name="email"]');
+    if (!emailInput) {
+        return;
+    }
+
+    function loadCheckout() {
+        if (window.Razorpay) {
+            return Promise.resolve();
+        }
+        return new Promise(function (resolve, reject) {
+            var s = document.createElement('script');
+            s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+            s.onload = resolve;
+            s.onerror = function () { reject(new Error('Could not load the payment script.')); };
+            document.head.appendChild(s);
+        });
+    }
+
+    function createOrder(amount) {
+        return fetch('api/create-order.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ amount: amount })
+        }).then(function (r) {
+            return r.json().then(function (j) {
+                if (!r.ok || !j.ok) {
+                    throw new Error(j.error || 'Could not start the payment.');
+                }
+                return j;
+            });
+        });
+    }
+
+    function verifyPayment(payload) {
+        return fetch('api/verify-payment.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).then(function (r) {
+            return r.json().then(function (j) {
+                if (!r.ok || !j.ok) {
+                    throw new Error(j.error || 'Could not verify the payment.');
+                }
+                return j;
+            });
+        });
+    }
+
+    function showSuccess(j) {
+        result.hidden = false;
+        result.innerHTML =
+            '<p>' + (j.message || 'Payment verified. Thank you!') + '</p>' +
+            '<div class="access-code-box"><strong>Your access code</strong>' +
+            '<div class="access-code" id="access-code">' + j.code + '</div>' +
+            '<button type="button" class="button button-secondary" id="copy-code">Copy</button>' +
+            '</div>' +
+            '<p class="access-code-hint">Redeem it on the <a href="support.php">support page</a> or keep it safe — it unlocks unlimited chats on one device.</p>';
+        form.hidden = true;
+        var copyBtn = document.getElementById('copy-code');
+        if (copyBtn) {
+            copyBtn.addEventListener('click', function () {
+                var codeEl = document.getElementById('access-code');
+                var range = document.createRange();
+                range.selectNodeContents(codeEl);
+                var sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                copyBtn.textContent = 'Copied';
+            });
+        }
+        // Re-show the form if the user clicks back onto the page.
+        emailInput.value = '';
+    }
+
+    var defaultLabel = btn.textContent;
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var email = (emailInput.value || '').trim();
+        if (!email) {
+            emailInput.focus();
+            return;
+        }
+        var amount = parseInt(btn.getAttribute('data-amount'), 10);
+        if (isNaN(amount) || amount < 100) {
+            amount = 10000; // default ₹100
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Starting…';
+
+        loadCheckout()
+            .then(function () { return createOrder(amount); })
+            .then(function (order) {
+                var rzp = new Razorpay({
+                    key: keyId,
+                    amount: order.amount,
+                    currency: order.currency || 'INR',
+                    name: 'chataiopensource',
+                    description: 'Donation · unlimited access code',
+                    order_id: order.order_id,
+                    prefill: { email: email },
+                    handler: function (res) {
+                        verifyPayment({
+                            razorpay_order_id: res.razorpay_order_id,
+                            razorpay_payment_id: res.razorpay_payment_id,
+                            razorpay_signature: res.razorpay_signature,
+                            email: email
+                        }).then(showSuccess).catch(function (e) {
+                            alert('Payment received, but code delivery failed: ' + e.message);
+                            form.hidden = false;
+                            btn.disabled = false;
+                            btn.textContent = defaultLabel;
+                        });
+                    },
+                    modal: {
+                        ondismiss: function () {
+                            btn.disabled = false;
+                            btn.textContent = defaultLabel;
+                        }
+                    }
+                });
+                rzp.open();
+            })
+            .catch(function (e) {
+                alert(e.message);
+                btn.disabled = false;
+                btn.textContent = defaultLabel;
+            });
+    });
+})();

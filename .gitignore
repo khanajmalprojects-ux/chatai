@@ -1,0 +1,33 @@
+# Environment & secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Local database & uploads
+*.db
+*.db-wal
+*.db-shm
+database.db*
+uploads/
+
+# Logs & scratch
+*.log
+logs/
+*.cache
+
+# Local tooling / editor noise
+.claude/settings.local.json
+.claude/settings.json
+.hallmark/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Dependency/build dirs (if ever introduced)
+node_modules/
+vendor/
+dist/
+build/
+
+# Hostinger deploy tooling
+.hostinger/

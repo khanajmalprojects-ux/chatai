@@ -1,0 +1,12 @@
+-- chataiopensource migration: 20261208_media_fk.sql
+--
+-- Battle media rows are inserted as orphans with battle_id = 0 (see
+-- api/upload.php) and claimed into a real battle later. The FK to votes(id)
+-- forbids the 0 sentinel, which breaks every upload when foreign_keys=ON (the
+-- PDO path always enables it). The application owns the battle_id lifecycle
+-- itself, so the FK is removed.
+--
+-- SQLite cannot ALTER-drops a constraint, so the table is rebuilt without the
+-- FK in the .php half. The SQL half is intentionally empty beyond this comment:
+-- the rebuild is conditional (guarded on PRAGMA foreign_key_list) and must not
+-- run on a schema that already lacks the constraint.

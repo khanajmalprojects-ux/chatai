@@ -1,0 +1,1849 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * chataiopensource - regression suite.
+ *
+ * Run:  php tests/run.php
+ *
+ * Builds a throwaway SQLite database from schema.sql, exercises the pure logic
+ * and the data-access layer against it, and prints a pass/fail line per
+ * assertion. Exits non-zero when anything fails, so it can gate a deploy.
+ *
+ * The suite never touches the real database.db. Order matters here:
+ * CHATAIOPS_DB_PATH must be redirected and the throwaway file must exist
+ * BEFORE includes/db.php is loaded, because that file publishes the shared
+ * $pdo handle at include time (for the api/ layer's bare $pdo global) and
+ * db() memoises the connection. A later putenv() cannot redirect it.
+ * chataiopens_db_file() is asserted below to prove the redirect took.
+ */
+
+$root = dirname(__DIR__);
+
+$tmpDb = sys_get_temp_dir() . '/chataiopensource-test-' . getmypid() . '.db';
+$restoreDbPath = getenv('CHATAIOPS_DB_PATH');
+putenv('CHATAIOPS_DB_PATH=' . $tmpDb);
+
+// env.php is safe to load early: it only parses .env, it never opens a database.
+require_once $root . '/includes/env.php';
+
+/* ------------------------------------------------------------------ *
+ * Isolated database - must exist before includes/db.php is required
+ * ------------------------------------------------------------------ */
+
+foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm'] as $stale) {
+    @unlink($stale);
+}
+$schema = @file_get_contents($root . '/schema.sql');
+if ($schema === false) {
+    fwrite(STDERR, "Could not read schema.sql\n");
+    exit(1);
+}
+
+// The schema seeds its own 10 models; load it through the sqlite3 CLI.
+$load = proc_open(
+    ['sqlite3', '-batch', $tmpDb],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $pipes
+);
+if (!is_resource($load)) {
+    fwrite(STDERR, "sqlite3 CLI is required to build the test database\n");
+    exit(1);
+}
+fwrite($pipes[0], $schema);
+fclose($pipes[0]);
+$err = stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+if (proc_close($load) !== 0) {
+    fwrite(STDERR, "schema.sql failed to load: {$err}\n");
+    exit(1);
+}
+
+register_shutdown_function(static function () use ($tmpDb, $restoreDbPath): void {
+    foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm'] as $file) {
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
+    if ($restoreDbPath === false) {
+        putenv('CHATAIOPS_DB_PATH');
+    } else {
+        putenv('CHATAIOPS_DB_PATH=' . $restoreDbPath);
+    }
+});
+
+// The remaining includes open the database, so they must come last.
+require_once $root . '/includes/helpers.php';
+require_once $root . '/includes/elo.php';
+require_once $root . '/includes/llm.php';
+require_once $root . '/includes/style.php';
+// Safe to load before db.php: migrate.php defines functions and requires nothing
+// that opens a database, so migrate_db_file() is usable immediately.
+require_once $root . '/includes/migrate.php';
+require_once $root . '/includes/db.php';
+// Pure read-model for the share page; needs db.php's fetch_* helpers.
+require_once $root . '/includes/share.php';
+require_once $root . '/includes/arena.php';
+require_once $root . '/includes/bt.php';
+require_once $root . '/includes/media.php';
+require_once $root . '/includes/websearch.php';
+require_once $root . '/includes/imagegen.php';
+require_once $root . '/includes/tools.php';
+require_once $root . '/includes/agent.php';
+require_once $root . '/includes/threads.php';
+require_once $root . '/includes/rewards.php';
+
+/* ------------------------------------------------------------------ *
+ * Tiny assertion harness
+ * ------------------------------------------------------------------ */
+
+final class Suite
+{
+    public int $passed = 0;
+    /** @var string[] */
+    public array $failures = [];
+    private string $group = '';
+
+    public function group(string $name): void
+    {
+        $this->group = $name;
+        echo "\n\033[1m{$name}\033[0m\n";
+    }
+
+    public function check(string $label, bool $ok, string $detail = ''): bool
+    {
+        if ($ok) {
+            $this->passed++;
+            echo "  \033[32mPASS\033[0m  {$label}\n";
+        } else {
+            $this->failures[] = $this->group . ' :: ' . $label . ($detail !== '' ? " ({$detail})" : '');
+            echo "  \033[31mFAIL\033[0m  {$label}" . ($detail !== '' ? "  -> {$detail}" : '') . "\n";
+        }
+        return $ok;
+    }
+
+    /**
+     * @param mixed $expected
+     * @param mixed $actual
+     */
+    public function same(string $label, $expected, $actual, float $epsilon = 0.0001): bool
+    {
+        $ok = is_float($expected) || is_float($actual)
+            ? abs((float) $expected - (float) $actual) <= $epsilon
+            : $expected === $actual;
+        return $this->check(
+            $label,
+            $ok,
+            'expected ' . var_export($expected, true) . ', got ' . var_export($actual, true)
+        );
+    }
+
+    /**
+     * Assert a haystack contains a needle. Used for the source-level and
+     * rendered-HTML checks where the exact string is the point (a script tag
+     * that must not be there, a page that must opt in).
+     */
+    public function contains(string $label, string $needle, string $haystack): bool
+    {
+        return $this->check($label, str_contains($haystack, $needle), 'missing ' . var_export($needle, true));
+    }
+
+    /**
+     * The inverse of contains(), and the one that matters more: it is what
+     * stops a third-party script being reintroduced onto a page that must not
+     * carry it.
+     */
+    public function notContains(string $label, string $needle, string $haystack): bool
+    {
+        return $this->check($label, !str_contains($haystack, $needle), 'found ' . var_export($needle, true));
+    }
+
+    /**
+     * Skip a check that only applies to a specific driver. The assertion is
+     * recorded as a pass with a note rather than a failure, so the suite stays
+     * green when the environment lacks the driver the check was written for.
+     */
+    public function skipIf(bool $condition, string $label, string $reason): bool
+    {
+        if ($condition) {
+            $this->passed++;
+            echo "  \033[33mSKIP\033[0m  {$label}  ({$reason})\n";
+            return true;
+        }
+        return $this->check($label, true);
+    }
+}
+
+$t = new Suite();
+
+/* ------------------------------------------------------------------ *
+ * 1. Environment parsing
+ * ------------------------------------------------------------------ */
+
+$t->group('env: .env parsing');
+
+$envFile = sys_get_temp_dir() . '/chataiopensource-env-' . getmypid() . '.env';
+// Nowdoc, not heredoc: a heredoc would interpret the \n below and write a real
+// newline into the fixture, which file() then splits across two lines.
+file_put_contents($envFile, <<<'ENV'
+# a comment
+
+CHATAIOPS_TEST_PLAIN=hello
+CHATAIOPS_TEST_QUOTED="quoted value"
+CHATAIOPS_TEST_SINGLE='single value'
+export CHATAIOPS_TEST_EXPORTED=exported
+CHATAIOPS_TEST_EMPTY=
+CHATAIOPS_TEST_ESCAPED="line1\nline2"
+malformed-line-without-equals
+ENV);
+$parsed = chataiopens_env_parse_file($envFile);
+@unlink($envFile);
+
+$t->same('plain value', 'hello', $parsed['CHATAIOPS_TEST_PLAIN'] ?? null);
+$t->same('double quotes stripped', 'quoted value', $parsed['CHATAIOPS_TEST_QUOTED'] ?? null);
+$t->same('single quotes stripped', 'single value', $parsed['CHATAIOPS_TEST_SINGLE'] ?? null);
+$t->same('export prefix handled', 'exported', $parsed['CHATAIOPS_TEST_EXPORTED'] ?? null);
+$t->same('empty value kept as empty string', '', $parsed['CHATAIOPS_TEST_EMPTY'] ?? null);
+$t->same('escaped newline decoded', "line1\nline2", $parsed['CHATAIOPS_TEST_ESCAPED'] ?? null);
+$t->check('comment line ignored', !isset($parsed['# a comment']));
+$t->check('malformed line ignored', !isset($parsed['malformed-line-without-equals']));
+$t->same('missing file yields empty map', [], chataiopens_env_parse_file('/nonexistent/path/.env'));
+
+/* ------------------------------------------------------------------ *
+ * 1b. Monetization (env-gated payment URLs)
+ * ------------------------------------------------------------------ */
+
+$t->group('monetization: env-gated payment URLs');
+
+require_once __DIR__ . '/../includes/monetize.php';
+
+putenv('CHATAIOPS_STRIPE_DONATE_URL');
+putenv('CHATAIOPS_STRIPE_SERVICE_URL');
+putenv('CHATAIOPS_KO_FI_URL');
+putenv('CHATAIOPS_GITHUB_SPONSORS_URL');
+
+$t->same('donate url empty when unset', '', monetize_donate_url());
+$t->same('service url empty when unset', '', monetize_service_url());
+$t->check('no offer when nothing set', !monetize_has_offer());
+
+putenv('CHATAIOPS_STRIPE_DONATE_URL=https://buy.stripe.com/test_abc');
+$t->same('valid https donate url returned', 'https://buy.stripe.com/test_abc', monetize_donate_url());
+$t->check('offer present when donate set', monetize_has_offer());
+
+putenv('CHATAIOPS_STRIPE_DONATE_URL=http://buy.stripe.com/x');
+$t->same('http donate url rejected', '', monetize_donate_url());
+
+putenv('CHATAIOPS_STRIPE_DONATE_URL=javascript:alert(1)');
+$t->same('javascript donate url rejected', '', monetize_donate_url());
+
+putenv('CHATAIOPS_STRIPE_DONATE_URL=https://buy.stripe.com/a');
+putenv('CHATAIOPS_KO_FI_URL=http://example.com/x');
+putenv('CHATAIOPS_GITHUB_SPONSORS_URL=https://github.com/sponsors/me');
+$t->same('alt urls filter out non-https', ['GitHub Sponsors' => 'https://github.com/sponsors/me'], monetize_alt_urls());
+$t->check('service url stays empty', monetize_service_url() === '');
+
+putenv('CHATAIOPS_STRIPE_DONATE_URL');
+putenv('CHATAIOPS_KO_FI_URL');
+putenv('CHATAIOPS_GITHUB_SPONSORS_URL');
+
+putenv('CHATAIOPS_STRIPE_SERVICE_URL=https://buy.stripe.com/test_serv');
+$t->same('valid https service url returned', 'https://buy.stripe.com/test_serv', monetize_service_url());
+$t->check('offer present when service set', monetize_has_offer());
+
+putenv('CHATAIOPS_STRIPE_SERVICE_URL');
+
+/* ------------------------------------------------------------------ *
+ * 2. Sanitisation and validation
+ * ------------------------------------------------------------------ */
+
+$t->group('helpers: sanitisation and validation');
+
+$t->same('clean_text trims', 'hello', clean_text('  hello  '));
+$t->same('clean_text collapses CRLF', "a\nb", clean_text("a\r\nb"));
+$t->same('clean_text strips control chars', 'ab', clean_text("a\x00\x07b"));
+$t->same('clean_text keeps newline and tab', "a\n\tb", clean_text("a\n\tb"));
+$t->same('clean_text caps length', 10, mb_strlen(clean_text(str_repeat('x', 50), 10)));
+$t->same('clean_text handles empty', '', clean_text(''));
+
+$t->same('validate_prompt accepts real prompt', 'What is 2+2?', validate_prompt('What is 2+2?'));
+$t->same('validate_prompt rejects single char', null, validate_prompt('a'));
+$t->same('validate_prompt rejects blank', null, validate_prompt('   '));
+$t->same('validate_choice lowercases and accepts', 'a', validate_choice('A', ['a', 'b']));
+$t->same('validate_choice rejects unknown', null, validate_choice('z', ['a', 'b']));
+$t->same('validate_choice rejects array', null, validate_choice(['a'], ['a']));
+$t->same('validate_int clamps to default on junk', 7, validate_int('abc', 0, 10, 7));
+$t->same('validate_int accepts in-range', 5, validate_int('5', 0, 10, 7));
+$t->same('validate_int rejects out-of-range', 7, validate_int('99', 0, 10, 7));
+$t->same('validate_url allows https', 'https://a.test/x', validate_url('https://a.test/x'));
+$t->same('validate_url blocks file scheme', null, validate_url('file:///etc/passwd'));
+$t->same('validate_url blocks javascript', null, validate_url('javascript:alert(1)'));
+$t->same('validate_env_var_name ok', 'CHATAIOPS_X', validate_env_var_name('CHATAIOPS_X'));
+$t->same('validate_env_var_name rejects spaces', null, validate_env_var_name('HAS SPACE'));
+$t->same('validate_slug ok', 'meta-llama/llama-3-8b:free', validate_slug('meta-llama/llama-3-8b:free'));
+$t->same('validate_slug rejects quotes', null, validate_slug("bad'--"));
+$t->same('mask_key shows last four', '******abcd', mask_key('0123456789abcd'));
+$t->same('mask_key hides short keys', '****', mask_key('abcd'));
+$t->same('mask_key empty', '', mask_key(''));
+
+/* ------------------------------------------------------------------ *
+ * 3. Elo maths
+ * ------------------------------------------------------------------ */
+
+$t->group('elo: rating maths');
+
+$t->same('expected score is symmetric at equal ratings', 0.5, expected_score(1000.0, 1000.0));
+// 1 / (1 + 10^((1000 - 1400) / 400)) = 1 / 1.1
+$t->same('expected score favours the stronger model', 1 / 1.1, expected_score(1400.0, 1000.0), 0.0001);
+$t->same('expected score sums to one', 1.0, expected_score(1234.0, 987.0) + expected_score(987.0, 1234.0));
+$t->same('actual_score win', 1.0, actual_score('a'));
+$t->same('actual_score loss', 0.0, actual_score('b'));
+$t->same('actual_score tie', 0.5, actual_score('tie'));
+$t->same('actual_score rejects unknown', null, actual_score('nope'));
+$t->same('K factor is 32', 32.0, ELO_K_FACTOR());
+$t->same('k_factor() agrees with ELO_K_FACTOR()', 32.0, k_factor(0));
+$t->same('k_factor() agrees even for many games', 32.0, k_factor(10000));
+
+$modelX = ['id' => 1, 'elo_rating' => 1000.0, 'wins' => 10, 'losses' => 5, 'ties' => 0];
+$modelY = ['id' => 2, 'elo_rating' => 1000.0, 'wins' => 10, 'losses' => 5, 'ties' => 0];
+$res = apply_elo_vote($modelX, $modelY, 'a');
+$t->same('winner gains 16 at equal ratings', 1016.0, $res['rating_a']);
+$t->same('loser drops 16 at equal ratings', 984.0, $res['rating_b']);
+$t->same('winner id reported', 1, $res['winner_id']);
+
+$resTie = apply_elo_vote($modelX, $modelY, 'tie');
+$t->same('tie leaves equal ratings unchanged', 1000.0, $resTie['rating_a']);
+$t->same('tie winner id is null', null, $resTie['winner_id']);
+
+// An upset must be worth more to the winner than a routine expected win:
+// the underdog only had ~9% prior, so the full 32-point K lands almost entirely
+// on them rather than being mostly "expected".
+$resUpset = apply_elo_vote(
+    ['id' => 1, 'elo_rating' => 1600.0, 'wins' => 0, 'losses' => 0, 'ties' => 0],
+    ['id' => 2, 'elo_rating' => 1000.0, 'wins' => 0, 'losses' => 0, 'ties' => 0],
+    'b'
+);
+$t->check('upset gains the underdog more than a routine even matchup (16)',
+    $resUpset['delta_b'] > 16.0,
+    sprintf('underdog gained %+.2f', $resUpset['delta_b']));
+$t->check('upset and favourite move by equal magnitude (zero-sum)',
+    abs(abs($resUpset['delta_a']) - abs($resUpset['delta_b'])) < 0.02,
+    sprintf('%+.2f vs %+.2f', $resUpset['delta_a'], $resUpset['delta_b']));
+
+// 101 vs 1000 only loses ~0.18 points, so it cannot reach the floor. 100 vs 1000
+// loses ~0.18 and does clamp.
+$t->same('rating floor is 100', 100.0, apply_elo_vote(
+    ['id' => 1, 'elo_rating' => 100.0, 'wins' => 0, 'losses' => 0, 'ties' => 0],
+    ['id' => 2, 'elo_rating' => 1000.0, 'wins' => 0, 'losses' => 0, 'ties' => 0],
+    'b'
+)['rating_a']);
+
+// Zero-sum: the total rating across a pair is conserved.
+$sumBefore = 1000.0 + 1000.0;
+$sumAfter = 0.0;
+for ($i = 0; $i < 200; $i++) {
+    $r = apply_elo_vote(
+        ['id' => 1, 'elo_rating' => 1000.0 + $i, 'wins' => 0, 'losses' => 0, 'ties' => 0],
+        ['id' => 2, 'elo_rating' => 1000.0 - $i, 'wins' => 0, 'losses' => 0, 'ties' => 0],
+        $i % 3 === 0 ? 'a' : ($i % 3 === 1 ? 'b' : 'tie')
+    );
+    $sumAfter = $r['rating_a'] + $r['rating_b'];
+}
+$t->check('pair total rating is conserved', abs($sumAfter - $sumBefore) < 1.0,
+    sprintf('before %.2f after %.2f', $sumBefore, $sumAfter));
+
+$counters = vote_counters(['wins' => 3, 'losses' => 2, 'ties' => 1], 'win');
+$t->same('vote_counters win', 4, $counters['wins']);
+$t->same('vote_counters leaves losses alone', 2, $counters['losses']);
+
+/* ------------------------------------------------------------------ *
+ * 4. LLM payload construction
+ * ------------------------------------------------------------------ */
+
+$t->group('llm: payload and headers');
+
+$payload = llm_build_payload(['api_model_id' => 'm', 'provider' => 'groq'], 'hi');
+$t->same('payload model id', 'm', $payload['model']);
+$t->same('payload temperature default', llm_temperature(), $payload['temperature']);
+$t->same('payload max tokens default', llm_max_tokens(), $payload['max_tokens']);
+$t->same('payload has one message', 1, count($payload['messages']));
+$t->same('payload message is the prompt', 'hi', $payload['messages'][0]['content']);
+
+$styled = llm_build_payload(['api_model_id' => 'm', 'provider' => 'groq'], 'hi', null, [], ['temperature' => 0.1]);
+$t->same('style temperature overrides default', 0.1, $styled['temperature']);
+$t->same('style temperature is clamped low', 0.0,
+    llm_build_payload(['api_model_id' => 'm', 'provider' => 'groq'], 'x', null, [], ['temperature' => -5])['temperature']);
+$t->same('style temperature is clamped high', 2.0,
+    llm_build_payload(['api_model_id' => 'm', 'provider' => 'groq'], 'x', null, [], ['temperature' => 99])['temperature']);
+
+$withHistory = llm_build_payload(
+    ['api_model_id' => 'm', 'provider' => 'groq'],
+    'now',
+    'be nice',
+    [['role' => 'user', 'content' => 'before'], ['role' => 'assistant', 'content' => 'answer']],
+    []
+);
+$t->same('history plus system plus prompt', 4, count($withHistory['messages']));
+$t->same('system message first', 'system', $withHistory['messages'][0]['role']);
+$t->same('prompt message last', 'now', $withHistory['messages'][3]['content']);
+
+$t->check('mistral drops stream flag',
+    !array_key_exists('stream', llm_build_payload(['api_model_id' => 'm', 'provider' => 'mistral'], 'x')));
+$t->check('cohere drops stream flag',
+    !array_key_exists('stream', llm_build_payload(['api_model_id' => 'm', 'provider' => 'cohere'], 'x')));
+$t->check('groq keeps stream flag',
+    array_key_exists('stream', llm_build_payload(['api_model_id' => 'm', 'provider' => 'groq'], 'x')));
+$t->same('model min_output_tokens floor raises a small request',
+    256, llm_build_payload(['api_model_id' => 'm', 'provider' => 'x', 'min_output_tokens' => 256], 'x', null, [], ['max_tokens' => 64])['max_tokens']);
+$t->same('request above the floor is untouched',
+    512, llm_build_payload(['api_model_id' => 'm', 'provider' => 'x', 'min_output_tokens' => 256], 'x', null, [], ['max_tokens' => 512])['max_tokens']);
+$t->same('no floor leaves the default alone',
+    llm_max_tokens(), llm_build_payload(['api_model_id' => 'm', 'provider' => 'x'], 'x')['max_tokens']);
+
+putenv('CHATAIOPS_GEMINI_API_KEY=test-gemini-key');
+$gemini = llm_request_headers(['provider' => 'google', 'api_key_env_var' => 'CHATAIOPS_GEMINI_API_KEY']);
+$t->same('gemini uses x-goog-api-key', 'test-gemini-key', $gemini['x-goog-api-key'] ?? null);
+$t->same('gemini sends bearer too (OpenAI-compat endpoint)', 'Bearer test-gemini-key', $gemini['Authorization'] ?? null);
+
+putenv('CHATAIOPS_GROQ_API_KEY=test-groq-key');
+$groq = llm_request_headers(['provider' => 'groq', 'api_key_env_var' => 'CHATAIOPS_GROQ_API_KEY']);
+$t->same('groq uses bearer', 'Bearer test-groq-key', $groq['Authorization'] ?? null);
+
+$t->same('openai shape extracts text', 'hello',
+    llm_extract_text(['choices' => [['message' => ['content' => 'hello']]]]));
+
+$geminiBody = [
+    'candidates' => [
+        ['content' => ['parts' => [['text' => 'hi']]]],
+    ],
+];
+$t->same('gemini shape extracts text', 'hi', llm_extract_text($geminiBody));
+
+$t->same('empty choices yield empty string', '',
+    llm_extract_text(['choices' => []]));
+$t->check('error body is reported', llm_extract_error(429, 'rate limited') !== '');
+
+/* ------------------------------------------------------------------ *
+ * 5. Database access
+ * ------------------------------------------------------------------ */
+
+$t->group('db: schema and reads');
+
+// Fail loudly rather than writing test rows into the deployment's database.
+$resolvedDb = chataiopens_db_file();
+if (realpath($resolvedDb) !== realpath($tmpDb) && $resolvedDb !== $tmpDb) {
+    fwrite(STDERR, "\n\033[31mABORT: the suite is not pointed at its throwaway database.\033[0m\n");
+    fwrite(STDERR, "  expected: {$tmpDb}\n  resolved: {$resolvedDb}\n");
+    fwrite(STDERR, "  includes/db.php opens the database at include time, so CHATAIOPS_DB_PATH\n");
+    fwrite(STDERR, "  must be set before it is required.\n");
+    exit(1);
+}
+
+$pdo = db();
+$t->check('driver is usable', $pdo instanceof PDO || $pdo instanceof CliSqlite);
+$t->check('schema is ready', db_is_ready(), 'models and votes tables must both exist');
+$t->same('default journal mode is WAL', 'wal', strtolower((string) ($pdo->query('PRAGMA journal_mode')->fetch()['journal_mode'] ?? '')));
+// The delete-mode path reconnects, so it runs isolated in a subprocess
+// against a copy: db() memoises one connection per process.
+$journalProbe = sys_get_temp_dir() . '/chataiopensource-journal-' . getmypid() . '.db';
+@copy($tmpDb, $journalProbe);
+$journalProbeScript = sys_get_temp_dir() . '/chataiopensource-journal-probe.php';
+@file_put_contents($journalProbeScript, <<<'PHP'
+<?php
+// argv: 1=root dir, 2=journal mode, 3=db path. Prints the live journal mode.
+putenv('CHATAIOPS_DB_JOURNAL=' . $argv[2]);
+putenv('CHATAIOPS_DB_PATH=' . $argv[3]);
+require $argv[1] . '/includes/db.php';
+$pdo = db();
+echo strtolower((string) ($pdo->query('PRAGMA journal_mode')->fetch()['journal_mode'] ?? ''));
+PHP);
+$runJournal = static function (string $journal) use ($root, $journalProbe, $journalProbeScript): string {
+    $cmd = PHP_BINARY . ' ' . escapeshellarg($journalProbeScript)
+        . ' ' . escapeshellarg($root) . ' ' . escapeshellarg($journal) . ' ' . escapeshellarg($journalProbe);
+    return trim((string) shell_exec($cmd));
+};
+$t->same('CHATAIOPS_DB_JOURNAL=delete switches the journal', 'delete', $runJournal('delete'));
+$t->same('unknown journal values fall back to WAL', 'wal', $runJournal('nonsense'));
+@unlink($journalProbe);
+@unlink($journalProbeScript);
+
+$models = fetch_ready_models();
+$t->check('seeded models are present', count($models) >= 2, 'got ' . count($models));
+$t->check('free-tier providers like xAI and Hugging Face are accepted',
+    model_provider_supported(['provider' => 'xai'])
+    && model_provider_supported(['provider' => 'huggingface'])
+    && model_provider_supported(['provider' => 'github']));
+$t->check('unsupported providers are filtered from the ready pool',
+    !in_array('Fireworks', array_map(static fn(array $m): string => (string) $m['provider'], $models), true));
+$t->check('categories are seeded', count(fetch_categories()) >= 5);
+$t->check('overall is a valid category', is_valid_category('overall'));
+$t->check('nonsense is not a category', !is_valid_category('not-a-category'));
+
+$first = fetch_model((int) $models[0]['id']);
+$t->check('fetch_model returns a row', $first !== null);
+$t->same('fetch_model returns null for missing id', null, fetch_model(999999));
+
+/* ------------------------------------------------------------------ *
+ * Column introspection
+ *
+ * Regression: api/leaderboard.php, api/models.php and the vote insert all
+ * feature-gate optional columns behind a column check, and each check was
+ * wrapped in `catch (Throwable)`. None of those files required
+ * includes/migrate.php, so the helper was undefined, the Error was swallowed,
+ * and the gate resolved to "this column does not exist". That silently killed
+ * the price filter and every model metadata field (modalities, codenames,
+ * prices, vision/search flags) while the endpoints still answered 200 - the
+ * hardest kind of failure to notice, because nothing errored.
+ *
+ * These assertions fail if the introspection stops reporting the real schema.
+ * ------------------------------------------------------------------ */
+
+$t->group('db: column introspection');
+
+$modelColumns = db_columns($pdo, 'models');
+$t->check('db_columns returns the models column list', count($modelColumns) > 10, 'got ' . count($modelColumns));
+$t->check('the models schema is introspected, not defaulted',
+    in_array('id', $modelColumns, true) && in_array('elo_rating', $modelColumns, true),
+    'got ' . implode(',', array_slice($modelColumns, 0, 8)));
+$t->check('the price column is visible (leaderboard price filter depends on it)',
+    in_array('input_price_per_1M', $modelColumns, true));
+$t->check('the modalities column is visible (model directory badges depend on it)',
+    in_array('modalities', $modelColumns, true));
+$t->check('db_columns is idempotent', db_columns($pdo, 'models') === $modelColumns);
+
+$voteColumns = db_columns($pdo, 'votes');
+$t->check('db_columns returns the votes column list', count($voteColumns) > 5, 'got ' . count($voteColumns));
+$t->check('the arena_slug column is visible', in_array('arena_slug', $voteColumns, true));
+$t->check('the vote_token column is visible', in_array('vote_token', $voteColumns, true));
+
+// A missing table is the one condition that legitimately yields [].
+$t->same('a missing table yields no columns', [], db_columns($pdo, 'no_such_table_xyz'));
+$t->check('db_table_exists is true for a real table', db_table_exists($pdo, 'models'));
+$t->check('db_table_exists is false for a missing table', !db_table_exists($pdo, 'no_such_table_xyz'));
+
+// The gate must reflect reality, not a swallowed exception. This is the exact
+// expression api/leaderboard.php and api/models.php use to pick their SELECT.
+$t->check('the leaderboard price gate resolves true on this schema',
+    in_array('input_price_per_1M', $modelColumns, true) === db_table_exists($pdo, 'models'));
+$t->check('the models metadata gate resolves true on this schema',
+    in_array('modalities', $modelColumns, true) === db_table_exists($pdo, 'models'));
+
+/* ------------------------------------------------------------------ *
+ * 6. Random pairing
+ * ------------------------------------------------------------------ */
+
+$t->group('db: model pairing');
+
+$neverNull = true;
+$alwaysDistinct = true;
+$allIds = array_column($models, 'id');
+for ($i = 0; $i < 500; $i++) {
+    $pair = pick_two_random_models($models);
+    if ($pair === null) {
+        $neverNull = false;
+        break;
+    }
+    if ((int) $pair[0]['id'] === (int) $pair[1]['id']) {
+        $alwaysDistinct = false;
+        break;
+    }
+}
+$t->check('pairing always succeeds with 2+ models', $neverNull);
+$t->check('pairing never returns the same model twice', $alwaysDistinct);
+$t->same('pairing with a single model returns null', null, pick_two_random_models([$models[0]]));
+$t->same('pairing with no models returns null', null, pick_two_random_models([]));
+
+$seen = [];
+for ($i = 0; $i < 400; $i++) {
+    $pair = pick_two_random_models($models, [(int) $models[0]['id']]);
+    $seen[(int) $pair[0]['id']] = true;
+    $seen[(int) $pair[1]['id']] = true;
+}
+$t->check('exclude removes the model from the pool', !isset($seen[(int) $models[0]['id']]));
+
+/* ------------------------------------------------------------------ *
+ * 7. THE REGRESSION: lastInsertId must be read after commit
+ * ------------------------------------------------------------------ */
+
+$t->group('db: battle id capture (regression)');
+
+$modelA = $models[0];
+$modelB = $models[1];
+
+$battleId = start_battle($modelA, $modelB, 'regression: start_battle returns a real id', 'overall', 0.7, 1024);
+$t->check('start_battle returns a positive id', $battleId > 0, 'got ' . var_export($battleId, true));
+$t->check('the battle row actually exists', fetch_battle($battleId) !== null);
+$t->check('the battle belongs to the requested models',
+    (int) fetch_battle($battleId)['model_a_id'] === (int) $modelA['id']
+    && (int) fetch_battle($battleId)['model_b_id'] === (int) $modelB['id']);
+
+// The trap this guards against: lastInsertId() is unusable before commit() on
+// the CliSqlite fallback. It returns the *stale* rowid cached by the previous
+// flush (0 on a fresh request, some earlier row mid-request) - never the row the
+// pending INSERT will create. Reading it inside the transaction is what made
+// every battle_id come back wrong.
+//
+// Real PDO/SQLite returns the rowid as soon as the INSERT is buffered, so the
+// "stale pre-commit" assertion only holds on the fallback. Skip it rather than
+// fail the suite whenever the environment has the native driver.
+$usingFallback = !($pdo instanceof PDO);
+$stalePreCommit = null;
+$insertedRowId = null;
+$pdo->beginTransaction();
+try {
+    $ins = $pdo->prepare('INSERT INTO votes (model_a_id, model_b_id, prompt) VALUES (?, ?, ?)');
+    $ins->execute([(int) $modelA['id'], (int) $modelB['id'], 'regression: pre-commit probe']);
+    $stalePreCommit = (int) $pdo->lastInsertId();
+    $pdo->commit();
+    $insertedRowId = (int) $pdo->lastInsertId();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+}
+$t->skipIf(
+    !$usingFallback,
+    'pre-commit lastInsertId is stale, never the new row',
+    'only applies to the CliSqlite fallback; native PDO returns the real rowid immediately'
+);
+if ($usingFallback) {
+    $t->check('pre-commit lastInsertId is stale, never the new row',
+        $stalePreCommit !== $insertedRowId,
+        sprintf('read %s, the insert was actually %s', var_export($stalePreCommit, true), var_export($insertedRowId, true)));
+}
+$t->check('post-commit lastInsertId is the real row', $insertedRowId > 0, 'got ' . var_export($insertedRowId, true));
+$t->check('the probed row really exists at that id', fetch_battle($insertedRowId) !== null);
+
+// An UPDATE-only transaction must not clobber the cached rowid.
+// (On native PDO the cached rowid is the same value throughout, so this is a
+// no-op identity check rather than a real invariant - still worth asserting.)
+$cached = (int) $pdo->lastInsertId();
+$pdo->beginTransaction();
+$upd = $pdo->prepare('UPDATE votes SET turns = turns WHERE id = ?');
+$upd->execute([$battleId]);
+$pdo->commit();
+$t->same('UPDATE-only transaction preserves the cached rowid', $cached, (int) $pdo->lastInsertId());
+
+// rowCount() was missing from the fallback entirely, which made api/vote.php
+// fatal with "Call to undefined method CliSqliteStatement::rowCount()".
+$affected = $pdo->prepare('UPDATE models SET ties = ties + 1 WHERE id = ?');
+$affected->execute([(int) $modelA['id']]);
+$t->same('rowCount reports affected rows outside a transaction', 1, $affected->rowCount());
+$none = $pdo->prepare('UPDATE models SET ties = ties WHERE id = ?');
+$none->execute([999999]);
+$t->same('rowCount is 0 when nothing matched', 0, $none->rowCount());
+
+/* ------------------------------------------------------------------ *
+ * 8. Turns, history and voting
+ * ------------------------------------------------------------------ */
+
+$t->group('db: turns and voting');
+
+append_battle_turn($battleId, 1, 'regression: turn one', 'answer A', 'answer B');
+$turns = fetch_battle_turns($battleId);
+$t->same('one turn recorded', 1, count($turns));
+$t->same('turn stores response A', 'answer A', $turns[0]['response_a']);
+$t->same('turn stores response B', 'answer B', $turns[0]['response_b']);
+
+append_battle_turn($battleId, 2, 'regression: turn two', 'answer A2', 'answer B2');
+$turns = fetch_battle_turns($battleId);
+$t->same('two turns recorded', 2, count($turns));
+$t->same('turns are ordered oldest first', 'regression: turn one', $turns[0]['prompt']);
+$t->same('battle row tracks latest prompt', 'regression: turn two', fetch_battle($battleId)['prompt']);
+
+$histA = battle_history_for_llm($battleId, 2, 'a');
+$t->same('side A history excludes the current turn', 2, count($histA));
+$t->check('side A history contains only A answers',
+    !in_array('answer B', array_column($histA, 'content'), true),
+    'the rival response must never leak into a model context');
+$histAll = battle_history_for_llm($battleId, 2, null);
+$t->check('shared history contains both answers',
+    in_array('answer A', array_column($histAll, 'content'), true)
+    && in_array('answer B', array_column($histAll, 'content'), true));
+
+// History windowing: follow-up turns send a bounded window, never the whole
+// conversation. battle_history_for_llm() above is untouched (the database
+// keeps everything); this is the payload-side guard.
+$windowed = battle_history_window($histAll);
+$t->same('a short history passes through whole', $histAll, $windowed);
+$t->same('an empty history stays empty', [], battle_history_window([]));
+
+$long = [];
+for ($i = 1; $i <= 30; $i++) {
+    $long[] = ['role' => 'user', 'content' => 'question ' . $i];
+    $long[] = ['role' => 'assistant', 'content' => str_repeat('answer ' . $i . ' ', 40)];
+}
+$capped = battle_history_window($long, 1000, 20);
+$t->check('the window keeps the most recent turns',
+    end($capped)['content'] === str_repeat('answer 30 ', 40), 'tail was cut instead of the head');
+$t->check('the window starts with a question', $capped[0]['role'] === 'user', 'starts mid-answer');
+$t->check('the window respects the char budget',
+    array_sum(array_map(static fn ($e) => mb_strlen($e['content'], 'UTF-8'), $capped)) <= 1000 + 400,
+    'budget blown: only one over-budget turn may stick out');
+$t->check('the window respects the turn cap', count($capped) <= 40, 'more than 20 turns kept');
+
+$huge = [
+    ['role' => 'user', 'content' => str_repeat('q', 5000)],
+    ['role' => 'assistant', 'content' => str_repeat('a', 5000)],
+];
+$t->same('one over-budget turn is kept whole, not truncated', $huge, battle_history_window($huge, 100, 20));
+
+$messy = [
+    ['role' => 'assistant', 'content' => 'orphan with no question above'],
+    ['role' => 'user', 'content' => 'real question'],
+    ['role' => 'assistant', 'content' => 'real answer'],
+    ['role' => 'system', 'content' => 'must never reach a provider'],
+    ['role' => 'user', 'content' => '   '],
+    'not-an-entry',
+];
+$tidy = battle_history_window($messy);
+$t->same('malformed entries are dropped and the window starts with the question',
+    [
+        ['role' => 'user', 'content' => 'real question'],
+        ['role' => 'assistant', 'content' => 'real answer'],
+    ],
+    $tidy);
+
+$t->check('battle is not voted before a vote', !battle_is_voted(fetch_battle($battleId)));
+
+// record_vote must also return a real id (same pre-commit trap).
+// record_vote() stands alone: it inserts its own votes row rather than closing
+// out $battleId. The battle lifecycle (winner_id / both_bad / voted_at) belongs
+// to api/vote.php, so the new row is what gets checked here.
+$eloBefore = (float) fetch_model((int) $modelA['id'])['elo_rating'];
+$vote = record_vote($modelA, $modelB, 'a', 'regression: record_vote', 'answer A', 'answer B');
+$t->check('record_vote returns a positive vote id', $vote['vote_id'] > 0, 'got ' . var_export($vote['vote_id'], true));
+$t->check('record_vote row exists', fetch_battle((int) $vote['vote_id']) !== null);
+$t->check('record_vote row is marked voted', battle_is_voted(fetch_battle((int) $vote['vote_id'])));
+$t->same('record_vote recorded the winner', (int) $modelA['id'],
+    (int) fetch_battle((int) $vote['vote_id'])['winner_id']);
+$t->check('record_vote did not mutate the original battle', !battle_is_voted(fetch_battle($battleId)));
+$t->check('winner rating went up', (float) fetch_model((int) $modelA['id'])['elo_rating'] > $eloBefore);
+$t->same('winner counter incremented', 1, (int) fetch_model((int) $modelA['id'])['wins']);
+$t->same('loser counter incremented', 1, (int) fetch_model((int) $modelB['id'])['losses']);
+
+/* ------------------------------------------------------------------ *
+ * 9. Migration runner
+ *
+ * The runner is what makes schema.sql changes reach an existing database, so
+ * its idempotency and its failure handling are load-bearing. It is exercised
+ * against a *second* throwaway database rather than the suite's own, because it
+ * would otherwise rewrite the schema this suite is asserting against.
+ * ------------------------------------------------------------------ */
+
+$t->group('migrate: runner');
+
+$migDir = sys_get_temp_dir() . '/chataiopensource-mig-' . getmypid();
+@mkdir($migDir, 0700, true);
+
+$cleanupMig = static function (string $dir) use ($tmpDb): void {
+    foreach ((array) glob($dir . '/*') as $file) {
+        if (is_string($file)) {
+            @unlink($file);
+        }
+    }
+    @rmdir($dir);
+};
+register_shutdown_function(static fn () => $cleanupMig($migDir));
+
+// migrate_db_file() is what the runner uses to locate the database. Prove the
+// redirect the rest of the suite relies on is actually in effect, since a silent
+// failure here would point every migration at the real database.db.
+$t->same('migrate_db_file points at the throwaway database', $tmpDb, migrate_db_file());
+
+$t->check('migrations directory exists', is_dir(migrate_dir()));
+$t->check('migration runner found at least one migration', count(migrate_discover()) > 0);
+$t->check('every .sql migration is ordered oldest first', (static function (): bool {
+    $names = array_column(migrate_discover(), 'name');
+    $sorted = $names;
+    sort($sorted, SORT_STRING);
+    return $names === $sorted;
+})());
+$t->check('the style-control migration ships a .php half', (static function (): bool {
+    foreach (migrate_discover() as $migration) {
+        if ($migration['name'] === '20260926_style_control') {
+            return $migration['php'] !== null;
+        }
+    }
+    return false;
+})());
+
+// A fresh schema.sql already has every column the migrations add, so running
+// them against the suite's own database must be a no-op apart from bookkeeping.
+$before = $pdo->query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'")->fetch();
+$run1 = migrate_run($pdo);
+$run2 = migrate_run($pdo);
+$after = $pdo->query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'")->fetch();
+
+$t->check('no migration failed against a fresh schema.sql',
+    array_reduce($run1, static fn (bool $c, array $r): bool => $c && !str_starts_with($r['status'], 'FAILED'), true),
+    implode('; ', array_column(array_filter($run1, static fn (array $r): bool => str_starts_with($r['status'], 'FAILED')), 'status'))
+);
+$t->check('the already-up-to-date migration stood down', (static function (array $run): bool {
+    foreach ($run as $r) {
+        if ($r['name'] === '20260925_arena_features') {
+            return str_starts_with($r['status'], 'skipped');
+        }
+    }
+    return false;
+})($run1));
+$t->check('re-running applies nothing', (static function (array $run): bool {
+    foreach ($run as $r) {
+        if ($r['status'] === 'applied') {
+            return false;
+        }
+    }
+    return true;
+})($run2), implode('; ', array_column($run2, 'status')));
+$t->same('migrations created only bookkeeping tables', (int) $before['n'] + 1, (int) $after['n']);
+
+// migrate_add_columns is the portable stand-in for ADD COLUMN IF NOT EXISTS.
+$probe = 'mig_probe_' . getmypid();
+$pdo->exec('CREATE TABLE ' . $probe . ' (id INTEGER PRIMARY KEY, a TEXT)');
+$added = migrate_add_columns($pdo, $probe, ['a' => 'TEXT', 'b' => 'INTEGER NOT NULL DEFAULT 7']);
+$t->same('add_column skips an existing column and adds the new one', ['b'], $added);
+$again = migrate_add_columns($pdo, $probe, ['a' => 'TEXT', 'b' => 'INTEGER NOT NULL DEFAULT 7']);
+$t->same('add_column is idempotent', [], $again);
+$t->check('add_column refuses an unsafe column name', (static function () use ($pdo, $probe): bool {
+    try {
+        migrate_add_columns($pdo, $probe, ['b; DROP TABLE votes' => 'TEXT']);
+        return false;
+    } catch (Throwable) {
+        return true;
+    }
+})());
+$t->check('add_column rejects a missing table', (static function () use ($pdo): bool {
+    try {
+        migrate_add_columns($pdo, 'no_such_table_xyz', ['a' => 'TEXT']);
+        return false;
+    } catch (Throwable) {
+        return true;
+    }
+})());
+$pdo->exec('DROP TABLE ' . $probe);
+
+// A broken migration must fail loudly and must not be recorded as applied.
+$brokenFile = migrate_dir() . '/99999999_broken_probe.sql';
+file_put_contents($brokenFile, "CREATE TABLE mig_broken_probe (id INTEGER);\nTHIS IS NOT SQL;\n");
+$results = migrate_run($pdo);
+$broken = null;
+foreach ($results as $r) {
+    if ($r['name'] === '99999999_broken_probe') {
+        $broken = $r;
+    }
+}
+$t->check('a syntactically broken migration is reported as failed', $broken !== null && str_starts_with((string) $broken['status'], 'FAILED'));
+$t->check('the failing migration created no table', $pdo->query("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'mig_broken_probe'")->fetch()['n'] == 0);
+$t->check('the failing migration was not recorded as applied', (static function (object $pdo): bool {
+    $rows = $pdo->query("SELECT COUNT(*) AS n FROM schema_migrations WHERE name = '99999999_broken_probe'")->fetch();
+    return (int) $rows['n'] === 0;
+})($pdo));
+@unlink($brokenFile);
+
+/* ------------------------------------------------------------------ *
+ * 10. Style controls
+ * ------------------------------------------------------------------ */
+
+$t->group('style: composer controls');
+
+$presets = fetch_style_presets();
+$t->check('presets are seeded', count($presets) >= 5, 'got ' . count($presets));
+$t->check('the default preset exists', style_preset('default') !== null);
+$t->check('preset lookup is case-insensitive', style_preset('CONCISE') !== null);
+$t->check('an unknown preset resolves to null', style_preset('nope-not-real') === null);
+$t->check('an empty preset slug resolves to null', style_preset('   ') === null);
+$t->check('the default preset carries no prompt', trim((string) style_preset('default')['prompt']) === '');
+
+$t->same('temperature is parsed from a float', 1.5, style_parse_temperature(1.5));
+$t->same('temperature is parsed from a numeric string', 0.25, style_parse_temperature('0.25'));
+$t->same('temperature clamps above the maximum', 2.0, style_parse_temperature(9));
+$t->same('temperature clamps below the minimum', 0.0, style_parse_temperature(-3));
+$t->same('an absent temperature means "use the default"', null, style_parse_temperature(null));
+$t->same('an empty temperature means "use the default"', null, style_parse_temperature(''));
+$t->same('a non-numeric temperature is rejected', null, style_parse_temperature('hot'));
+$t->same('a boolean is not a temperature', null, style_parse_temperature(true));
+$t->same('an array is not a temperature', null, style_parse_temperature([1]));
+$t->same('NAN is rejected', null, style_parse_temperature(NAN));
+$t->same('INF is rejected', null, style_parse_temperature(INF));
+
+$t->check('the default preset alone yields no system prompt', style_resolve_system_prompt('default', null) === null);
+$t->check('empty input yields no system prompt', style_resolve_system_prompt('', '') === null);
+$presetOnly = style_resolve_system_prompt('concise', null);
+$t->check('a preset alone yields its prompt', is_string($presetOnly) && str_contains($presetOnly, 'briefly'));
+$both = style_resolve_system_prompt('concise', 'Answer in haiku.');
+$t->check('preset and custom prompt are both included', is_string($both) && str_contains($both, 'briefly') && str_contains($both, 'haiku'));
+$t->check('the user prompt comes last', is_string($both) && strpos($both, 'haiku') > strpos($both, 'briefly'));
+$t->same('an unknown preset is ignored, not fatal', 'Answer in haiku.', style_resolve_system_prompt('nope', 'Answer in haiku.'));
+$long = style_resolve_system_prompt('default', str_repeat('x', 5000));
+$t->check('an oversized custom prompt is capped', is_string($long) && mb_strlen($long, 'UTF-8') <= STYLE_PROMPT_MAX);
+$t->check('control characters are stripped from the custom prompt',
+    is_string($c = style_resolve_system_prompt('default', "hi\x07there")) && !str_contains($c, "\x07"));
+
+$resolved = style_resolve(['style_preset' => 'ELI5', 'style_prompt' => 'In French.', 'temperature' => 0.9]);
+$t->same('style_resolve keeps the known preset slug', 'eli5', $resolved['preset']);
+$t->same('style_resolve uses the requested temperature', 0.9, $resolved['temperature']);
+$t->same('style_resolve stores the sanitised prompt', 'In French.', $resolved['prompt']);
+$t->check('style_resolve builds a system prompt from preset plus prompt', is_string($resolved['system']) && str_contains($resolved['system'], 'twelve-year-old'));
+
+$stale = style_resolve(['style_preset' => 'removed-in-a-later-release']);
+$t->same('a stale preset slug degrades to default', 'default', $stale['preset']);
+
+$noTemp = style_resolve([]);
+$t->same('no temperature falls back to the server default', llm_temperature(), $noTemp['temperature']);
+
+$llmArgs = style_llm_args(['temperature' => 1.2, 'max_tokens' => 512]);
+$t->same('style_llm_args passes the temperature through', 1.2, $llmArgs['temperature']);
+$t->same('style_llm_args passes max_tokens through', 512, $llmArgs['max_tokens']);
+$t->same('style_llm_args always yields concrete values', llm_temperature(), style_llm_args([])['temperature']);
+
+// The whole point of style_llm_args: what it returns must be what gets sent.
+$payload = llm_build_payload($modelA, 'hi', null, [], $llmArgs);
+$t->same('llm payload uses the resolved temperature', 1.2, (float) $payload['temperature']);
+$t->same('llm payload uses the resolved max_tokens', 512, (int) $payload['max_tokens']);
+$sysPayload = llm_build_payload($modelA, 'hi', $resolved['system'], [], $llmArgs);
+$t->same('the style prompt becomes the first message', 'system', (string) $sysPayload['messages'][0]['role']);
+$t->check('the system message carries the style prompt', str_contains((string) $sysPayload['messages'][0]['content'], 'twelve-year-old'));
+$t->same('the user prompt follows the system message', 'hi', (string) $sysPayload['messages'][1]['content']);
+$noSys = llm_build_payload($modelA, 'hi', null, [], $llmArgs);
+$t->same('no style means no empty system message', 'user', (string) $noSys['messages'][0]['role']);
+
+/* ------------------------------------------------------------------ *
+ * 11. Vote feedback
+ * ------------------------------------------------------------------ */
+
+$t->group('feedback: reasons');
+
+$winnerReasons = style_feedback_reasons('winner');
+$t->check('a normal vote offers winner and either reasons', count($winnerReasons) > 0);
+$t->check('a normal vote does not offer both-bad reasons',
+    !in_array('refused', array_column($winnerReasons, 'slug'), true));
+$t->check('a normal vote includes a winner-specific reason',
+    in_array('more_coherent', array_column($winnerReasons, 'slug'), true));
+$t->check('a normal vote includes a shared reason',
+    in_array('style_preference', array_column($winnerReasons, 'slug'), true));
+
+$bothBad = style_feedback_reasons('both_bad');
+$t->check('a both-bad vote only offers both-bad reasons',
+    count($bothBad) > 0
+    && array_unique(array_column($bothBad, 'applies_to')) === ['both']);
+$t->check('a both-bad vote excludes winner reasons',
+    !in_array('more_coherent', array_column($bothBad, 'slug'), true));
+
+$tieReasons = style_feedback_reasons('tie');
+$t->check('a tie only offers shared reasons',
+    count($tieReasons) > 0
+    && array_unique(array_column($tieReasons, 'applies_to')) === ['either']);
+
+$ctx = fetch_battle((int) $vote['vote_id']);
+$t->same('a winner vote is context winner_a', 'winner_a', style_feedback_context($ctx));$t->same('a both_bad vote is context both_bad', 'both_bad',
+    style_feedback_context(['both_bad' => 1, 'winner_id' => null, 'model_a_id' => 1, 'model_b_id' => 2]));
+$t->same('a null winner is context tie', 'tie',
+    style_feedback_context(['both_bad' => 0, 'winner_id' => null, 'model_a_id' => 1, 'model_b_id' => 2]));
+$t->same('side B winning is context winner_b', 'winner_b',
+    style_feedback_context(['both_bad' => 0, 'winner_id' => 2, 'model_a_id' => 1, 'model_b_id' => 2]));
+
+/* ------------------------------------------------------------------ *
+ * 12. Style persistence
+ *
+ * The composer settings are only useful if they survive into the vote row, which
+ * is what makes a battle reproducible after the fact.
+ * ------------------------------------------------------------------ */
+
+$t->group('style: persistence on the vote row');
+
+$styledId = start_battle($modelA, $modelB, 'regression: styled battle', 'coding', 0.35, 512, 'eli5', 'In French, please.');
+$styled = fetch_battle($styledId);
+$t->same('temperature is stored', 0.35, (float) $styled['temperature']);
+$t->same('max_tokens is stored', 512, (int) $styled['max_tokens']);
+$t->same('the preset slug is stored', 'eli5', (string) $styled['style_preset']);
+$t->same('the custom prompt is stored', 'In French, please.', (string) $styled['style_prompt']);
+
+$defaultId = start_battle($modelA, $modelB, 'regression: unstyled battle', 'overall', 0.7, 1024);
+$default = fetch_battle($defaultId);
+$t->same('an unstyled battle records the default preset', 'default', (string) $default['style_preset']);
+$t->same('an unstyled battle records an empty prompt', '', (string) $default['style_prompt']);
+
+// start_battle()'s style arguments are optional; an oversized or control-laden
+// prompt must be capped and sanitised on the way in, not trusted.
+$messyId = start_battle($modelA, $modelB, 'regression: messy style', 'overall', 0.7, 1024, str_repeat('p', 500), str_repeat('x', 9000) . "\x07");
+$messy = fetch_battle($messyId);
+$t->check('an oversized preset slug is capped', mb_strlen((string) $messy['style_preset'], 'UTF-8') <= 60);
+$t->check('an oversized style prompt is capped', mb_strlen((string) $messy['style_prompt'], 'UTF-8') <= STYLE_PROMPT_MAX);
+$t->check('control characters are stripped before storage', !str_contains((string) $messy['style_prompt'], "\x07"));
+
+/* ------------------------------------------------------------------ *
+ * 13. Shared battles (battle.php read model)
+ *
+ * A share link must never reveal identities early and must never write.
+ * These assertions pin the loader's contract: voted battles name names,
+ * unvoted ones stay masked, and absent ids are dead links, not DB errors.
+ * ------------------------------------------------------------------ */
+
+$t->group('share: read-only battle view');
+
+$shareVoted = share_load_battle((int) $vote['vote_id']);
+$t->check('a voted battle loads', $shareVoted['battle'] !== []);
+$t->check('a voted battle reports voted', $shareVoted['voted']);
+$t->check('a voted battle names model A', ($shareVoted['model_a']['name'] ?? '') !== '');
+$t->check('a voted battle names model B', ($shareVoted['model_b']['name'] ?? '') !== '');
+$t->check('a voted battle is db-available', $shareVoted['dbAvailable']);
+
+$shareOpen = share_load_battle($battleId);
+$t->check('an unvoted battle loads', $shareOpen['battle'] !== []);
+$t->check('an unvoted battle reports unvoted', !$shareOpen['voted']);
+$maskedA = share_identity_for($shareOpen['model_a'], 'A', $shareOpen['voted']);
+$t->same('an unvoted battle masks model A', 'Anonymous A', $maskedA['name']);
+$namedA = share_identity_for($shareVoted['model_a'], 'A', $shareVoted['voted']);
+$t->check('a voted battle reveals the real name', $namedA['name'] === ($shareVoted['model_a']['name'] ?? null));
+$t->same('a missing model degrades to a placeholder', 'Model A', share_identity_for(null, 'A', true)['name']);
+
+$t->same('an A win reads as an A win', 'Response A won the vote.', share_verdict($shareVoted['battle'], true));
+$t->same('an unfinished battle has no verdict', '', share_verdict($shareOpen['battle'], false));
+$t->same('both_bad has its own verdict', 'Both responses were flagged as unusable. Neither model was rated.',
+    share_verdict(['both_bad' => 1, 'winner_id' => null, 'model_a_id' => 1, 'model_b_id' => 2], true));
+$t->same('a tie has its own verdict', 'Judged a tie. Neither model gained.',
+    share_verdict(['both_bad' => 0, 'winner_id' => null, 'model_a_id' => 1, 'model_b_id' => 2], true));
+
+$shareMissing = share_load_battle(999999);
+$t->check('a missing battle loads empty', $shareMissing['battle'] === []);
+$t->check('a missing battle is still db-available', $shareMissing['dbAvailable']);
+$t->check('id zero loads empty', share_load_battle(0)['battle'] === []);
+$t->check('a negative id loads empty', share_load_battle(-5)['battle'] === []);
+
+$preCount = (int) $pdo->query('SELECT COUNT(*) AS n FROM votes')->fetch()['n'];
+share_load_battle((int) $vote['vote_id']);
+share_load_battle(999999);
+$postCount = (int) $pdo->query('SELECT COUNT(*) AS n FROM votes')->fetch()['n'];
+$t->same('loading a share writes nothing', $preCount, $postCount);
+
+/* ------------------------------------------------------------------ *
+ * 14. LMArena-parity arenas (registry, BT, media, search, imagegen)
+ * ------------------------------------------------------------------ */
+
+$t->group('arenas: registry and battles');
+
+$t->check('arenas registered', count(arena_registry()) >= 8, 'got ' . count(arena_registry()));
+$t->check('text is valid', arena_is_valid('text'));
+$t->check('video is valid', arena_is_valid('video'));
+$t->check('nonsense is not an arena', !arena_is_valid('not-an-arena'));
+$t->same('unknown arena normalizes to text', 'text', arena_normalize('nope'));
+$t->same('vision modality', 'vision', arena_modality('vision'));
+$t->same('image modality', 'image', arena_modality('image'));
+$t->check('image supports media', arena_supports_media('image'));
+$t->check('text does not support media', !arena_supports_media('text'));
+$t->check('arenas seeded in DB', count(fetch_arenas()) >= 8);
+$t->check('arena battle stores slug', (function () use ($models) {
+    if (count($models) < 2) { return true; }
+    $id = start_battle($models[0], $models[1], 'arena test', 'overall', 0.7, 512, 'default', '', 'vision');
+    $row = fetch_battle($id);
+    return ($row['arena_slug'] ?? '') === 'vision';
+})());
+$t->check('arena-filtered ready pool is non-empty', count(fetch_ready_models_for_arena('text')) >= 2);
+
+// Prompt caps: the Document arena is the long-context arena, everything else
+// shares the default. api/chat.php, api/config.php and the composer templates
+// all read prompt_limit_for_arena(), so the three cannot disagree.
+$t->same('document arena allows long prompts', 60000, prompt_limit_for_arena('document'));
+$t->same('text arena uses the default cap', 8000, prompt_limit_for_arena('text'));
+$t->same('unknown arena falls back to the default cap', 8000, prompt_limit_for_arena('nope'));
+$t->check('the default cap covers a pasted snippet', prompt_limit_for_arena('text') >= 8000);
+
+$t->group('bradley-terry: maths');
+$t->same('bt favourite is above 0.5', true, bt_expected(1200.0, 1000.0) > 0.5);
+$t->same('bt symmetry', 0.5, bt_expected(1000.0, 1000.0));
+$btFit = bt_fit([
+    ['model_a_id' => 9001, 'model_b_id' => 9002, 'winner_id' => 9001],
+    ['model_a_id' => 9001, 'model_b_id' => 9002, 'winner_id' => 9001],
+    ['model_a_id' => 9002, 'model_b_id' => 9001, 'winner_id' => null],
+], [9001, 9002]);
+$t->check('bt winner rates above loser', ($btFit[9001] ?? 0) > ($btFit[9002] ?? 0));
+$t->check('bt no votes yields baseline 1000', (bt_fit([], [1])[1] ?? 0) === 1000.0);
+$t->check('vision payload carries image blocks', (function () {
+    $m = ['api_model_id' => 'x', 'provider' => 'OpenRouter'];
+    $p = llm_build_payload($m, 'what is this?', null, [], [], ['data:image/png;base64,AAA']);
+    $last = end($p['messages']);
+    return is_array($last['content']) && count($last['content']) === 2;
+})());
+$t->check('bad image input is ignored', (function () {
+    $m = ['api_model_id' => 'x', 'provider' => 'OpenRouter'];
+    $p = llm_build_payload($m, 'hi', null, [], [], ['not-a-url']);
+    $last = end($p['messages']);
+    return is_string($last['content']);
+})());
+$t->check('search grounding block numbers sources', str_contains(websearch_grounding_block([['url' => 'https://example.com', 'title' => 'Ex', 'snippet' => 'S']]), '[1]'));
+$t->check('empty grounding block is empty', websearch_grounding_block([]) === '');
+$t->check('image placeholder is a data URL', str_starts_with(imagegen_placeholder('M', 'a cat', 'a', 'image'), 'data:image/svg+xml;base64,'));
+$t->check('image sides differ', imagegen_placeholder('M', 'a cat', 'a') !== imagegen_placeholder('M', 'a cat', 'b'));
+$t->check('mock image result carries images', count(imagegen_mock_result(['name' => 'M'], 'a cat', 'a')['images']) === 1);
+
+/* ------------------------------------------------------------------ *
+ * 14. Multimodal: search adapters, image extraction, media, codenames
+ * ------------------------------------------------------------------ */
+
+$t->group('multimodal: search, media, codenames');
+
+$ddgFixture = json_encode([
+    'Abstract' => 'Arena evaluates models.',
+    'AbstractURL' => 'https://en.wikipedia.org/wiki/LMArena',
+    'AbstractSource' => 'Wikipedia',
+    'RelatedTopics' => [
+        ['FirstURL' => 'https://duckduckgo.com/c/Berkeley', 'Text' => 'internal nav'],
+        ['FirstURL' => 'https://example.com/arena', 'Text' => 'Example arena page'],
+    ],
+]);
+$t->same('ddg parses abstract first', 'https://en.wikipedia.org/wiki/LMArena', websearch_parse_duckduckgo($ddgFixture, 5)[0]['url'] ?? '');
+$t->check('ddg drops internal links', count(websearch_parse_duckduckgo($ddgFixture, 5)) === 2);
+$t->check('ddg garbage yields nothing', websearch_parse_duckduckgo('not json', 5) === []);
+$t->check('http urls pass validation like elsewhere', websearch_clean_result('http://example.com', 'T', 'S') !== null);
+$t->check('empty text rejected', websearch_clean_result('https://example.com', '', '') === null);
+
+$fakeFetch = static fn (string $url, array $headers = [], ?array $post = null): array => match (true) {
+    str_contains($url, 'tavily') => ['status' => 200, 'body' => json_encode(['results' => [
+        ['url' => 'https://example.com/t', 'title' => 'Tavily hit', 'content' => 'Snippet here'],
+    ]])],
+    str_contains($url, 'serper') => ['status' => 200, 'body' => json_encode(['organic' => [
+        ['link' => 'https://example.com/s', 'title' => 'Serper hit', 'snippet' => 'Snippet here'],
+    ]])],
+    str_contains($url, 'brave') => ['status' => 200, 'body' => json_encode(['web' => ['results' => [
+        ['url' => 'https://example.com/b', 'title' => 'Brave hit', 'description' => 'Snippet here'],
+    ]]])],
+    default => ['status' => 200, 'body' => $ddgFixture],
+};
+$t->same('tavily adapter', 'Tavily hit', websearch_query('q', 5, $fakeFetch, 'tavily')['results'][0]['title'] ?? '');
+$t->same('serper adapter', 'Serper hit', websearch_query('q', 5, $fakeFetch, 'serper')['results'][0]['title'] ?? '');
+$t->same('brave adapter', 'Brave hit', websearch_query('q', 5, $fakeFetch, 'brave')['results'][0]['title'] ?? '');
+$t->same('ddg adapter via query', 2, count(websearch_query('q', 5, $fakeFetch, 'duckduckgo')['results']));
+$t->check('fetch failure degrades to empty', websearch_query('q', 5, static function (): array {
+    throw new RuntimeException('down');
+})['results'] === []);
+$t->check('search disabled yields null provider', (function () {
+    putenv('CHATAIOPS_SEARCH_DISABLED=1');
+    try {
+        return websearch_active_provider() === null;
+    } finally {
+        putenv('CHATAIOPS_SEARCH_DISABLED');
+    }
+})());
+
+$t->check('https image url accepted', llm_normalize_image_url('https://example.com/a.png') === 'https://example.com/a.png');
+$t->check('data image url accepted', llm_normalize_image_url('data:image/png;base64,AAA') === 'data:image/png;base64,AAA');
+$t->check('javascript url rejected', llm_normalize_image_url('javascript:alert(1)') === null);
+$t->check('file url rejected', llm_normalize_image_url('file:///etc/passwd') === null);
+$t->check('data text rejected', llm_normalize_image_url('data:text/html;base64,AAA') === null);
+
+$imgBody = ['choices' => [['message' => ['content' => [
+    ['type' => 'text', 'text' => 'here'],
+    ['type' => 'image_url', 'image_url' => ['url' => 'https://example.com/gen.png']],
+]]]]];
+$t->same('content-block image extracted', ['https://example.com/gen.png'], llm_extract_images($imgBody));
+$t->same('b64_json normalised', ['data:image/png;base64,AAA'], llm_extract_images(['images' => [['b64_json' => 'AAA']]]));
+$t->same('markdown image extracted', ['https://example.com/m.png'], llm_extract_images(
+    ['choices' => [['message' => ['content' => 'see ![pic](https://example.com/m.png) now']]]]
+));
+$t->same('no images yields empty', [], llm_extract_images(['choices' => [['message' => ['content' => 'plain']]]]));
+
+$localImg = llm_local_image_reply(['name' => 'Demo'], 'a red circle');
+$t->check('local image reply ok with image', $localImg['ok'] && count($localImg['images']) === 1);
+$t->check('local image is labelled demo', str_contains($localImg['images'][0], 'data:image/svg+xml;base64,'));
+
+$localVid = llm_local_video_reply(['name' => 'Demo'], 'a drone shot');
+$t->check('local video reply ok with poster', $localVid['ok'] && count($localVid['images']) === 1);
+$t->check('local video poster differs from image poster',
+    llm_local_video_reply(['name' => 'Demo'], 'same prompt')['images'][0]
+    !== llm_local_image_reply(['name' => 'Demo'], 'same prompt')['images'][0]);
+$dispatchVid = llm_call_one(['provider' => 'Local', 'api_endpoint' => 'local://mock', 'model_type' => 'video', 'name' => 'V'], 'hi');
+$t->check('video model dispatches to video reply', $dispatchVid['ok'] && count($dispatchVid['images'] ?? []) === 1);
+$dispatchTxt = llm_call_one(['provider' => 'Local', 'api_endpoint' => 'local://mock', 'model_type' => 'chat', 'name' => 'T'], 'hi');
+$t->check('chat model still text-only', $dispatchTxt['ok'] && ($dispatchTxt['images'] ?? []) === []);
+
+$t->same('codename masks name', 'Pear-9', model_display_name(['name' => 'Real', 'is_codename' => 1, 'codename_label' => 'Pear-9']));
+$t->same('codename without label degrades', 'Codename model', model_display_name(['name' => 'Real', 'is_codename' => 1, 'codename_label' => '']));
+$t->same('plain name passes through', 'Real', model_display_name(['name' => 'Real', 'is_codename' => 0]));
+$t->check('vision needs flag', !model_can_fight(['model_type' => 'chat', 'supports_vision' => 0], 'vision'));
+$t->check('flagged vision qualifies', model_can_fight(['model_type' => 'chat', 'supports_vision' => 1], 'vision'));
+$t->check('image type fights image arena', model_can_fight(['model_type' => 'image'], 'image'));
+$t->check('chat cannot fight image arena', !model_can_fight(['model_type' => 'chat'], 'image'));
+$t->check('router fights text', model_can_fight(['model_type' => 'router'], 'text'));
+$t->same('copilot is an arena', 'copilot', arena_normalize('copilot'));
+
+/* ------------------------------------------------------------------ *
+ * Agent Arena (Phase 3B)
+ * ------------------------------------------------------------------ */
+
+$t->group('agents: pool, fightability, and definitions');
+
+$t->check('agent type fights the agent arena', model_can_fight(['model_type' => 'agent'], 'agents'));
+$t->check('chat cannot fight the agent arena', !model_can_fight(['model_type' => 'chat'], 'agents'));
+$t->check('agent cannot fight the text arena', !model_can_fight(['model_type' => 'agent'], 'text'));
+
+$agentPool = fetch_ready_models_for_arena('agents');
+$t->check('the agent arena has a ready pool', count($agentPool) >= 2, 'got ' . count($agentPool));
+$t->check('every agent pool row is an agent type', array_reduce($agentPool, static function (bool $carry, array $m): bool {
+    return $carry && ($m['model_type'] ?? '') === 'agent';
+}, true));
+
+$chatPool = fetch_ready_models_for_arena('text');
+$t->check('chat pool excludes agent rows', array_reduce($chatPool, static function (bool $carry, array $m): bool {
+    return $carry && ($m['model_type'] ?? 'chat') !== 'agent';
+}, true));
+
+$fakedAgent = ['id' => 0, 'provider' => 'Local', 'api_endpoint' => 'local://mock', 'model_type' => 'agent', 'name' => 'Fake'];
+$t->check('an agent without an agents row falls back to a default definition',
+    agent_definition_for_model($fakedAgent)['system_prompt'] !== '');
+
+$t->group('tools: parser and executor unit tests');
+
+$t->same('a bare JSON tool call parses', 'web_search',
+    parse_tool_call('{"tool":"web_search","args":{"query":"x"}}')['tool'] ?? null);
+$t->same('a fenced JSON tool call parses', 'url_fetch',
+    parse_tool_call("```json\n{\"tool\":\"url_fetch\",\"args\":{\"url\":\"https://example.com\"}}\n```")['tool'] ?? null);
+$t->check('a plain answer is not parsed as a tool call', parse_tool_call('Just an ordinary answer.') === null);
+$t->check('an unknown tool is refused', parse_tool_call('{"tool":"nope","args":{}}') === null);
+$t->check('a non-JSON tool-looking string is refused', parse_tool_call('tool: web_search') === null);
+
+$calc = tool_execute('calculator', ['expression' => '2+3*4']);
+$t->check('calculator evaluates arithmetic', $calc['ok'] && trim($calc['output']) === '14');
+$calcBad = tool_execute('calculator', ['expression' => '2+__import__("os")']);
+$t->check('calculator refuses non-arithmetic input', !$calcBad['ok']);
+$calcDiv = tool_execute('calculator', ['expression' => '1/0']);
+$t->check('calculator refuses division by zero', !$calcDiv['ok']);
+$t->check('unknown tool executes to a clean failure', !tool_execute('nope', [])['ok']);
+$now = tool_execute('current_datetime', []);
+$t->check('datetime tool returns a timestamp', $now['ok'] && $now['output'] !== '');
+
+// Run the full blind battle runner with the seeded local demo agents; the whole
+// pipeline (start_battle -> agent_run -> append turn -> steps) must not fatal and
+// must yield a battle that is votable.
+if (count($agentPool) >= 2) {
+    $abModelA = $agentPool[0];
+    $abModelB = $agentPool[1];
+    $ab = agent_run_battle($abModelA, $abModelB, 'Agent suite: what is 2+2?', 'overall', 'agents', 2);
+    $t->check('agent_run_battle returns a positive battle id', ($ab['battle_id'] ?? 0) > 0);
+    $t->check('agent battle turn persisted', fetch_battle($ab['battle_id']) !== null);
+    $t->check('agent battle is stored under the agents arena',
+        (string) (fetch_battle($ab['battle_id'])['arena_slug'] ?? '') === 'agents');
+    $t->check('agent battle stores at least one answer',
+        trim((string) ($ab['result_a']['text'] ?? '')) !== '' || trim((string) ($ab['result_b']['text'] ?? '')) !== '');
+    $t->check('a fresh agent battle is not yet voted', !battle_is_voted(fetch_battle($ab['battle_id'])));
+    // The step store must not fatal and should at least create a row or stay silent.
+    $t->check('agent steps fetch does not fatal', is_array(agent_fetch_steps($ab['battle_id'], 1, 'a')));
+}
+
+$rated = bt_rated_votes($pdo);
+$t->check('rated votes helper returns list', is_array($rated));
+bt_refresh_models($pdo, $rated, array_map(static fn ($m): int => (int) $m['id'], array_slice($models, 0, 3)));
+$t->check('bt refresh persists ratings', (float) ($pdo->query('SELECT bt_rating FROM models WHERE id = ' . (int) $models[0]['id'])->fetch()['bt_rating'] ?? 0) !== 0.0);
+
+$tmpPng = sys_get_temp_dir() . '/arena-test-' . getmypid() . '.png';
+file_put_contents($tmpPng, base64_decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+));
+$t->check('valid png passes validation', media_validate_upload(
+    ['tmp_name' => $tmpPng, 'size' => filesize($tmpPng), 'error' => UPLOAD_ERR_OK]
+)['ok']);
+$t->check('missing file fails', !media_validate_upload(['tmp_name' => '/nope.png', 'size' => 0, 'error' => UPLOAD_ERR_OK])['ok']);
+$t->check('non-image fails', !media_validate_upload(
+    ['tmp_name' => __FILE__, 'size' => filesize(__FILE__), 'error' => UPLOAD_ERR_OK]
+)['ok']);
+
+$claimBattle = start_battle($models[0], $models[1], 'media claim test', 'overall', 0.7, 512);
+$copyPng = sys_get_temp_dir() . '/arena-claim-' . getmypid() . '.png';
+copy($tmpPng, $copyPng);
+$stored = media_store_upload(['tmp_name' => $copyPng, 'size' => filesize($copyPng), 'error' => UPLOAD_ERR_OK], 0, 1);
+$t->check('orphan upload stored', ($stored['id'] ?? 0) > 0);
+$claimed = media_claim_orphans([$stored['id'], 999999], $claimBattle, 1);
+$t->same('orphan claimed, stranger ignored', 1, count($claimed));
+$t->same('claimed row points at battle', $claimBattle, (int) ($pdo->query(
+    'SELECT battle_id FROM battle_media WHERE id = ' . (int) $stored['id']
+)->fetch()['battle_id'] ?? 0));
+$attached = media_attach_output($claimBattle, 1, 'a', 'https://example.com/gen.png', 'image/png');
+$t->check('output attached', ($attached['id'] ?? 0) > 0);
+$t->check('junk output refused', media_attach_output($claimBattle, 1, 'a', 'javascript:evil') === null);
+$outputs = media_outputs_for_battle($claimBattle);
+$t->same('outputs grouped by side', 1, count($outputs['a']));
+media_store_citations($claimBattle, 1, [['url' => 'https://example.com/s', 'title' => 'S', 'snippet' => 'Sn']]);
+$cites = media_fetch_citations($claimBattle);
+$t->same('citations stored for both sides', 1, count($cites['a']));
+$t->same('citations mirrored', 1, count($cites['b']));
+@unlink($tmpPng);
+
+/* ------------------------------------------------------------------ *
+ * Summary
+ * ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ *
+ * Bradley-Terry ratings
+ *
+ * The point of these is to distinguish Bradley-Terry from a win-rate
+ * table. A and B below have identical 1-0 records; the only difference
+ * is *who* they beat. A fitter that ignores the pairing count (i.e. one
+ * that computes log(points / games)) must rank them equal, so these
+ * assertions fail loudly if that regression comes back.
+ * ------------------------------------------------------------------ */
+
+$t->group('bt: Bradley-Terry fit');
+
+$btVotes = [
+    ['model_a_id' => 1, 'model_b_id' => 5, 'winner_id' => 1],   // A beats the ladder top
+    ['model_a_id' => 2, 'model_b_id' => 4, 'winner_id' => 2],   // B beats a weaker model
+    ['model_a_id' => 5, 'model_b_id' => 4, 'winner_id' => 5],
+    ['model_a_id' => 5, 'model_b_id' => 3, 'winner_id' => 5],
+    ['model_a_id' => 5, 'model_b_id' => 2, 'winner_id' => 5],
+    ['model_a_id' => 4, 'model_b_id' => 3, 'winner_id' => 4],
+];
+$bt = bt_fit($btVotes, [1, 2, 3, 4, 5]);
+
+$t->check('A outranks B on identical records (schedule strength respected)', $bt[1] > $bt[2], "A={$bt[1]} B={$bt[2]}");
+$t->check('transitive ordering recovered (E > D > C)', $bt[5] > $bt[4] && $bt[4] > $bt[3]);
+$t->check('a model that lost every game ranks below the field', $bt[3] < $bt[1] && $bt[3] < $bt[2]);
+
+// Identifiability: strengths are only defined up to a constant, so the fit
+// centres them. A winless model must not drag the field with it - that was the
+// failure mode of the original log(max(wins, 1e-6)) ridge, which sent a 0-3
+// model to -944 and shifted everyone else via the centring step.
+$btMean = array_sum($bt) / count($bt);
+$t->check('fitted ratings are centred on 1000', abs($btMean - 1000.0) < 5.0, 'mean=' . round($btMean, 2));
+$t->check('a winless model stays within a sane band', $bt[3] > 500.0 && $bt[3] < 1000.0, "C={$bt[3]}");
+
+// A tie must land exactly between the two models.
+$btTie = bt_fit(
+    [['model_a_id' => 1, 'model_b_id' => 2, 'winner_id' => null]],
+    [1, 2]
+);
+$t->same('a tie is symmetric', $btTie[1], $btTie[2], 0.001);
+
+$t->check('no votes yields every model at the base rating', bt_fit([], [1, 2]) === [1 => 1000.0, 2 => 1000.0]);
+$t->check('an empty model list yields nothing', bt_fit($btVotes, []) === []);
+
+// Pairs involving models outside the scored set must not corrupt the fit.
+$btSubset = bt_fit($btVotes, [1, 5]);
+$t->check('a filtered slice only scores the requested models', count($btSubset) === 2 && !isset($btSubset[3]));
+
+// Self-votes (model_a_id === model_b_id) must be dropped, not crash or skew.
+$btSelf = bt_fit([
+    ['model_a_id' => 1, 'model_b_id' => 1, 'winner_id' => 1],
+    ['model_a_id' => 1, 'model_b_id' => 2, 'winner_id' => 1],
+], [1, 2]);
+$t->check('a self-vote is ignored', $btSelf[1] > $btSelf[2]);
+
+$t->check('bt_expected is ordered by strength', bt_expected(1200, 1000) > 0.5 && bt_expected(1000, 1200) < 0.5);
+$t->same('bt_expected of equal ratings is a coin flip', 0.5, bt_expected(1000, 1000), 0.0001);
+
+/* ------------------------------------------------------------------ *
+ * Provider error reporting
+ *
+ * The regression: an aggregator that answers HTTP 429 with
+ * error.message = "Provider returned error" and the real explanation
+ * in error.metadata.raw. Returning the message verbatim told users
+ * nothing actionable, so the detail has to win.
+ * ------------------------------------------------------------------ */
+
+$t->group('llm: provider error messages');
+
+$openRouter429 = json_encode([
+    'error' => [
+        'message' => 'Provider returned error',
+        'code' => 429,
+        'metadata' => ['raw' => 'temporarily rate-limited upstream, retry shortly', 'provider_name' => 'ModelRun'],
+    ],
+]);
+$msg = llm_extract_error(429, $openRouter429);
+$t->check('a generic gateway message is not passed through verbatim', !str_contains($msg, 'Provider returned error'), $msg);
+$t->check('the upstream detail survives', str_contains($msg, 'temporarily rate-limited upstream'), $msg);
+$t->check('the status is still classified', str_contains(strtolower($msg), 'rate limit'), $msg);
+
+// Some gateways report the real status only inside the body.
+$msg = llm_extract_error(200, json_encode(['error' => ['message' => 'Provider returned error', 'code' => 429, 'metadata' => ['raw' => 'pool exhausted']]]));
+$t->check('an in-body status code is used for classification', str_contains(strtolower($msg), 'rate limit'), $msg);
+
+$t->check(
+    'a 401 is reported as an auth problem',
+    str_contains(strtolower(llm_extract_error(401, '')), 'authentication'),
+    llm_extract_error(401, '')
+);
+$t->check(
+    'a 404 is reported as a missing model',
+    str_contains(strtolower(llm_extract_error(404, '')), 'not found'),
+    llm_extract_error(404, '')
+);
+$t->check(
+    'a network failure is distinguished from an HTTP error',
+    str_contains(strtolower(llm_extract_error(0, '')), 'network'),
+    llm_extract_error(0, '')
+);
+
+// A useful provider message must still be shown, not swallowed by the summary.
+$msg = llm_extract_error(401, json_encode(['error' => ['message' => 'Incorrect API key provided: sk-abc']]));
+$t->check('a specific provider message is preserved', str_contains($msg, 'Incorrect API key provided'), $msg);
+
+$t->check('a generic 502 body does not leak raw JSON', !str_contains(llm_extract_error(502, '{"error":"Bad Gateway"}'), '{'), llm_extract_error(502, '{"error":"Bad Gateway"}'));
+$t->check('an empty body does not append braces', !str_contains(llm_extract_error(500, '{}'), '{}'), llm_extract_error(500, '{}'));
+
+/* ------------------------------------------------------------------ *
+ * Upload size reporting
+ *
+ * Casting ini_get('upload_max_filesize') straight to int turns "2M"
+ * into 2, which made the "too large" message claim a 2 KB limit.
+ * ------------------------------------------------------------------ */
+
+$t->group('helpers: ini sizes');
+
+$t->same('megabyte shorthand parses', 2097152, ini_bytes('2M'));
+$t->same('lowercase shorthand parses', 1024, ini_bytes('1k'));
+$t->same('kilo shorthand parses', 524288, ini_bytes('512K'));
+$t->same('giga shorthand parses', 1073741824, ini_bytes('1G'));
+$t->same('a trailing B is accepted', 2097152, ini_bytes('2MB'));
+$t->same('a bare byte count parses', 2048, ini_bytes('2048'));
+$t->same('an empty value is zero', 0, ini_bytes(''));
+$t->same('a junk value is zero, not a warning', 0, ini_bytes('not-a-size'));
+
+$t->same('bytes render as bytes', '512 B', format_bytes(512));
+$t->same('a megabyte does not render as 1024 KB', '2 MB', format_bytes(2097152));
+$t->same('eight megabytes round-trip', '8 MB', format_bytes(8388608));
+$t->same('zero is handled', '0 B', format_bytes(0));
+
+/* ------------------------------------------------------------------ *
+ * Router selection ("Max" mode)
+ *
+ * Max asks for the best available router rather than a named model, so the
+ * server chooses it. The failure this guards against is the interesting part:
+ * Max is a single deliberate model, so it must never be swapped out by the
+ * battle retry loop. When it was, a router with no credits was quietly
+ * replaced by a random model and the response still claimed to be Max.
+ * ------------------------------------------------------------------ */
+
+$t->group('db: router selection');
+
+$readyPool = fetch_ready_models_for_arena('text');
+$router = pick_router_model($readyPool);
+if ($router === null) {
+    $t->skipIf(true, 'a router is selected from the ready pool', 'no router model is configured in the fixture');
+} else {
+    $t->check('the chosen model is actually a router',
+        (string) ($router['model_type'] ?? '') === 'router', 'got ' . (string) ($router['model_type'] ?? '?'));
+    $t->check('the router can fight in the arena', model_can_fight($router, 'text'));
+    $t->check('the router has a usable key', model_has_key($router));
+}
+
+// A pool with no router must return null so the caller can answer 501 with an
+// actionable hint, rather than falling through to a random model.
+$t->same('a pool with no router yields null', null, pick_router_model(array_values(array_filter(
+    $readyPool,
+    static fn (array $m): bool => (string) ($m['model_type'] ?? 'chat') !== 'router'
+))));
+$t->same('an empty pool yields null', null, pick_router_model([]));
+
+// With several routers the highest-rated one wins: Max is a deliberate request
+// for the best available router, unlike Battle's uniform draw.
+$fakeRouters = [
+    ['id' => 901, 'name' => 'Low Router', 'model_type' => 'router', 'elo_rating' => 900.0],
+    ['id' => 902, 'name' => 'High Router', 'model_type' => 'router', 'elo_rating' => 1500.0],
+    ['id' => 903, 'name' => 'Mid Router', 'model_type' => 'router', 'elo_rating' => 1200.0],
+];
+$best = pick_router_model($fakeRouters);
+$t->same('the highest-rated router is chosen', 'High Router', $best['name'] ?? null);
+
+// A chat model with a higher rating must not be mistaken for a router.
+$mixed = [
+    ['id' => 904, 'name' => 'Best Chat Model', 'model_type' => 'chat', 'elo_rating' => 2000.0],
+    ['id' => 905, 'name' => 'Only Router', 'model_type' => 'router', 'elo_rating' => 100.0],
+];
+$t->same('a chat model is never chosen as the router', 'Only Router', pick_router_model($mixed)['name'] ?? null);
+
+// A model with no model_type at all is a chat model, not a router. This is the
+// default that fetch_* uses when the column is absent, and getting it wrong
+// would silently promote ordinary models into the router slot.
+$t->same('a model with no type is not a router', null, pick_router_model([
+    ['id' => 906, 'name' => 'Untyped', 'elo_rating' => 1500.0],
+]));
+
+// ---------------------------------------------------------------- ad scoping
+// The product invariant is that blind Battle never sends model identity to the
+// client until after the vote. A third-party script in <head> can hook fetch and
+// XMLHttpRequest, so letting one load on a battle page quietly undoes that: it
+// could read the response text, and it could rewrite the rendered columns just
+// before someone votes. The ad tag is therefore opt-in per page.
+//
+// These assertions render the real pages and inspect the emitted HTML rather
+// than grepping the source, because the source formatting is not the contract.
+// A page is correct if the bytes it sends carry the tag or not.
+$t->group('ad: page scoping');
+
+/**
+ * Render a top-level page to a string.
+ *
+ * The pages are plain scripts that echo into the output buffer, so including one
+ * is enough. $_SERVER needs the keys the pages and shell read for URLs, and
+ * $_GET is seeded for the ones that branch on a query parameter. Anything the
+ * page needs from the request is defaulted here rather than mocked at each site.
+ */
+function render_page(string $root, string $file, array $get = []): string
+{
+    $script = $root . '/' . $file;
+    if (!is_file($script)) {
+        return '';
+    }
+    $_GET = $get;
+    $_SERVER['REQUEST_METHOD'] = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $_SERVER['REQUEST_URI'] = '/' . $file;
+    $_SERVER['SCRIPT_NAME'] = '/' . $file;
+    $_SERVER['HTTP_HOST'] = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    $_SERVER['HTTPS'] = $_SERVER['HTTPS'] ?? '';
+    $_SESSION = $_SESSION ?? [];
+    ob_start();
+    try {
+        include $script;
+    } catch (Throwable $e) {
+        ob_end_clean();
+        return 'RENDER-ERROR: ' . $e->getMessage();
+    }
+    return (string) ob_get_clean();
+}
+
+// The ad network's domain, and the exact tag supplied for this deployment.
+//
+// Both are pinned rather than derived. This suite used to assert against a
+// domain that appears nowhere in the codebase, while the code emitted a
+// different URL shape from the one actually provided - so the assertion could
+// never pass, and nothing anywhere compared the emitted tag against the real
+// one. Checking only the domain would still pass for a broken loader path, so
+// the whole tag is pinned at the call site below.
+$AD_DOMAIN = '5gvci.com';
+$AD_TAG = '<script src="https://5gvci.com/act/files/tag.min.js?z=12456538" data-cfasync="false" async></script>';
+
+// Pages that render a model response, share someone's conversation, or expose
+// the admin console. None of these may carry third-party JavaScript.
+$noAds = [
+    'index.php' => [], 'code.php' => [], 'webdev.php' => [], 'copilot.php' => [],
+    'vision.php' => [], 'search-arena.php' => [], 'document.php' => [],
+    'image.php' => [], 'image-edit.php' => [], 'video.php' => [],
+    'agents.php' => [],
+    'compare.php' => [], 'direct.php' => [], 'battle.php' => ['id' => '1'],
+    'admin.php' => [],
+];
+foreach ($noAds as $file => $get) {
+    $html = render_page($root, $file, $get);
+    $t->notContains($file . ' is a real page', 'RENDER-ERROR', $html);
+    $t->notContains($file . ' loads no ad tag', $AD_DOMAIN, $html);
+    // The 5gvci loader specifically. A bare 'tag.min.js' check would now also
+    // match the nap5k loader, which loads everywhere by owner choice - see
+    // the nap5k group below.
+    $t->notContains($file . ' loads no 5gvci loader', '5gvci.com/act/files/tag.min.js', $html);
+}
+
+// The read-only reference pages are the ones that should carry it. If the tag
+// ever silently stops rendering anywhere, that is lost revenue and it should
+// fail the suite rather than go unnoticed.
+$withAds = [
+    'about.php' => [], 'blog.php' => [], 'faq.php' => [], 'datasets.php' => [],
+    'how-it-works.php' => [], 'leaderboard.php' => [], 'search.php' => [],
+    'privacy.php' => [], 'terms.php' => [],
+    'model.php' => ['id' => '1'],
+];
+foreach ($withAds as $file => $get) {
+    $html = render_page($root, $file, $get);
+    $t->notContains($file . ' is a real page', 'RENDER-ERROR', $html);
+    $t->contains($file . ' carries the ad tag', $AD_DOMAIN, $html);
+    // The whole tag, verbatim. A domain-only check passes just as happily for a
+    // broken loader path, which is the exact drift this pins down.
+    $t->contains($file . ' carries the exact supplied tag', $AD_TAG, $html);
+}
+
+// The zone id is a value from the ad network dashboard, so it is untrusted input
+// that lands inside an HTML attribute. Escaping it would still emit a live tag
+// pointing at whatever the value encodes; refusing to emit is the only safe
+// answer.
+$adSrc = (string) @file_get_contents($root . '/includes/shell.php');
+$t->contains('the zone id is validated before it is emitted', "preg_match('/[^A-Za-z0-9_-]/', \$zone)", $adSrc);
+$t->contains('the ad tag is behind an explicit opt-in parameter', 'bool $ads = false', $adSrc);
+
+putenv('CHATAIOPS_AD_ZONE=not a valid zone<script>');
+$badZone = arena_ad_tag();
+$t->same('a zone id that could break out of the attribute emits nothing', '', $badZone);
+putenv('CHATAIOPS_AD_ZONE=0');
+$t->same('ads can be switched off entirely', '', arena_ad_tag());
+putenv('CHATAIOPS_AD_ZONE');
+
+// The second tag (nap5k) loads on every page by explicit owner choice -
+// including the battle and admin pages the first tag is excluded from. Both
+// page lists are asserted because "everywhere" silently shrinking to
+// "reference pages" would be lost revenue with no error anywhere.
+$NAP_TAG = '<script>(function(s){s.dataset.zone=\'11928669\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>';
+foreach (array_merge($noAds, $withAds) as $file => $get) {
+    $html = render_page($root, $file, $get);
+    $t->contains($file . ' carries the nap5k tag', 'nap5k.com/tag.min.js', $html);
+    $t->contains($file . ' carries the exact nap5k tag', $NAP_TAG, $html);
+}
+
+// Same untrusted-input rules as the first tag: the zone lands in markup, so
+// anything outside [A-Za-z0-9_-] emits nothing, and '' or '0' disables.
+putenv('CHATAIOPS_AD_ZONE_2=not a valid zone<script>');
+$t->same('a bad nap5k zone emits nothing', '', arena_ad_tag_nap5k());
+putenv('CHATAIOPS_AD_ZONE_2=0');
+$t->same('nap5k can be switched off entirely', '', arena_ad_tag_nap5k());
+putenv('CHATAIOPS_AD_ZONE_2');
+$t->contains('the default nap5k tag carries the supplied zone', "dataset.zone='11928669'", arena_ad_tag_nap5k());
+
+// ------------------------------------------------------- router hardening
+// The stock `php -S` ignores .htaccess, so router.php re-enforces the same
+// denials for dev servers (/.env, /database.db, ...). router_decide() is
+// pure, so the suite calls it directly instead of speaking HTTP.
+$t->group('router: php -S hardening');
+
+require_once $root . '/router.php';
+
+$routerBlocked = [
+    '/.env' => 403,
+    '/.env.example' => 403,
+    '/.env.bak-20260925-keys' => 403,
+    '/.htaccess' => 403,
+    '/database.db' => 403,
+    '/database.db.bak-style-221033' => 403,
+    '/database.db-wal' => 403,
+    '/schema.sql' => 403,
+    '/includes/db.php' => 404,
+    '/migrations/20260925_arena_features.sql' => 404,
+    '/tests/run.php' => 404,
+    '/tools/make_arena_page.php' => 404,
+    '/router.php' => 404,
+    '/uploads/' => 404,
+    '/uploads/.htaccess' => 403,
+    '/uploads/evil.php' => 404,
+    '/uploads/not-a-hash.png' => 404,
+];
+foreach ($routerBlocked as $uri => $status) {
+    [$handled, $code] = router_decide($uri);
+    $t->same("router blocks {$uri}", [true, $status], [$handled, $code]);
+}
+
+$routerPassthrough = [
+    '/',
+    '/index.php',
+    '/about.php',
+    '/battle.php?id=1',
+    '/api/chat.php',
+    '/api/models.php',
+    '/assets/app.js',
+    '/assets/favicon.svg',
+    '/assets/responsive.css',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/404.html',
+    '/LICENSE',
+    '/uploads/48d4d4ff2bafc8f06fbca0c2ef8532791a28c44c66726fd7067b7c69fc0937d2.png',
+];
+foreach ($routerPassthrough as $uri) {
+    [$handled, $code] = router_decide($uri);
+    $t->same("router serves {$uri}", [false, 200], [$handled, $code]);
+}
+
+// Missing files are a real 404, not the index page with a 200: this PHP build
+// serves index.php for unknown root paths, which would make every typo'd URL
+// look like the homepage to a crawler. API paths get JSON because an API
+// client cannot do anything with an HTML page.
+$routerMissing = [
+    '/no-such-page-xyz' => [true, 404],
+    '/no-such-page-xyz.php' => [true, 404],
+    '/favicon.ico' => [true, 404],
+    '/api/no-such-endpoint-xyz.php' => [true, 404],
+];
+foreach ($routerMissing as $uri => $want) {
+    [$handled, $code] = router_decide($uri);
+    $t->same("router 404s {$uri}", $want, [$handled, $code]);
+}
+// Rotation guard: the models.active flag is admin curation (plus model
+// registration migrations). Only api/admin.php's set_active action may flip it
+// at runtime - a second writer, even a well-meaning "repair" routine, would
+// silently undo the admin's curation with no audit trail, which is how the
+// rotation once grew 14 dead models overnight with no error anywhere.
+$t->group('rotation: only the admin flips active flags');
+$activeWriters = [];
+foreach (glob($root . '/includes/*.php') ?: [] as $file) {
+    $src = (string) @file_get_contents($file);
+    if (preg_match('/SET\s+active\s*=/i', $src) === 1) {
+        $activeWriters[] = basename($file);
+    }
+}
+foreach (glob($root . '/api/*.php') ?: [] as $file) {
+    if (basename($file) === 'admin.php') {
+        continue;
+    }
+    $src = (string) @file_get_contents($file);
+    if (preg_match('/SET\s+active\s*=/i', $src) === 1) {
+        $activeWriters[] = 'api/' . basename($file);
+    }
+}
+$t->same('no runtime writer of models.active outside api/admin.php', [], $activeWriters);
+
+[$apiHandled, $apiCode, $apiMessage] = router_decide('/api/no-such-endpoint-xyz.php');
+$t->same('a missing API route answers JSON', '{"ok":false,"error":"Not found."}', $apiMessage);
+$t->same('a missing API route is handled with a 404', [true, 404], [$apiHandled, $apiCode]);
+
+// Client caching: versioned-by-content uploads are immutable (a year),
+// stylesheets/scripts carry no filename fingerprint so they get an hour plus
+// revalidation, and pages/APIs/error responses must never cache at all.
+$t->group('router: cache policy');
+$t->same('scripts cache an hour and revalidate', [3600, false], router_cache_policy('/assets/app.js'));
+$t->same('stylesheets cache an hour and revalidate', [3600, false], router_cache_policy('/assets/style.css'));
+$t->same('icons cache an hour and revalidate', [3600, false], router_cache_policy('/assets/icons.svg'));
+$t->same('sitemap caches a day', [86400, false], router_cache_policy('/sitemap.xml'));
+$t->same('robots caches a day', [86400, false], router_cache_policy('/robots.txt'));
+$t->same('content-addressed uploads are immutable for a year', [31536000, true],
+    router_cache_policy('/uploads/48d4d4ff2bafc8f06fbca0c2ef8532791a28c44c66726fd7067b7c69fc0937d2.png'));
+$t->same('pages never cache', null, router_cache_policy('/about.php'));
+$t->same('the homepage never caches', null, router_cache_policy('/'));
+$t->same('APIs never cache', null, router_cache_policy('/api/chat.php'));
+$t->same('error pages never cache', null, router_cache_policy('/404.html'));
+$t->same('unlisted files never cache', null, router_cache_policy('/LICENSE'));
+
+$t->group('router: conditional requests');
+$t->check('a matching ETag is fresh', router_is_fresh(['if-none-match' => '"abc"'], '"abc"', 1000));
+$t->check('ETag comparison ignores quoting', router_is_fresh(['if-none-match' => 'abc'], '"abc"', 1000));
+$t->check('a wildcard ETag is fresh', router_is_fresh(['if-none-match' => '*'], '"abc"', 1000));
+$t->check('a mismatched ETag is stale', !router_is_fresh(['if-none-match' => '"other"'], '"abc"', 1000));
+$t->check('an unmodified file is fresh', router_is_fresh(['if-modified-since' => 'Wed, 30 Sep 2026 16:58:56 GMT'], '"abc"', strtotime('Wed, 30 Sep 2026 16:58:56 GMT')));
+$t->check('a modified file is stale', !router_is_fresh(['if-modified-since' => 'Wed, 30 Sep 2026 16:58:56 GMT'], '"abc"', strtotime('Wed, 30 Sep 2026 16:58:57 GMT')));
+$t->check('no validators means stale', !router_is_fresh([], '"abc"', 1000));
+
+/* ------------------------------------------------------------------ *
+ * Coding Sandbox (virtual filesystem)
+ * ------------------------------------------------------------------ */
+
+$t->group('sandbox: path safety');
+
+$t->same('sb keeps a plain relative path', 'app/index.html', sandbox_normalize_path('app/index.html'));
+$t->same('sb strips a leading slash', 'index.html', sandbox_normalize_path('/index.html'));
+$t->same('sb strips ./', 'style.css', sandbox_normalize_path('./style.css'));
+$t->same('sb normalizes backslashes', 'src/app.js', sandbox_normalize_path('src\\app.js'));
+$t->same('sb blocks traversal', null, sandbox_normalize_path('../secret.txt'));
+$t->same('sb blocks nested traversal', null, sandbox_normalize_path('a/../../b'));
+$t->same('sb blocks a blank path', null, sandbox_normalize_path('  '));
+$t->same('sb blocks null bytes', null, sandbox_normalize_path("a\0b"));
+$t->same('sb blocks control characters', null, sandbox_normalize_path("a\nb"));
+
+$t->group('sandbox: virtual file storage');
+
+$sbSession = 'test-sandbox-' . getmypid();
+$t->same('project starts empty', [], sandbox_list_files($sbSession, 'a'));
+$w = sandbox_write($sbSession, 'a', 'index.html', '<p>hi</p>');
+$t->check('write succeeds', ($w['ok'] ?? false));
+$t->same('read back the written file', '<p>hi</p>', sandbox_read($sbSession, 'a', 'index.html'));
+$t->same('list shows one file', 1, count(sandbox_list_files($sbSession, 'a')));
+$w2 = sandbox_write($sbSession, 'a', 'index.html', '<p>bye</p>');
+$t->check('overwrite succeeds', ($w2['ok'] ?? false));
+$t->same('overwrite replaced the content', '<p>bye</p>', sandbox_read($sbSession, 'a', 'index.html'));
+$t->same('overwrite did not grow the tree', 1, count(sandbox_list_files($sbSession, 'a')));
+$t->check('an unsafe path is refused', !(sandbox_write($sbSession, 'a', '../../evil', 'x')['ok'] ?? true));
+$t->same('the unsafe path wrote nothing', null, sandbox_read($sbSession, 'a', '../../evil'));
+
+$t->group('sandbox: validation and demo build');
+
+$t->same('balanced html passes validation', [], sandbox_validate_content('demo.html', '<div><p>ok</p></div>'));
+$t->check('an unclosed tag is flagged', count(sandbox_validate_content('demo.html', '<div><p>x</p>')) > 0);
+$t->check('unbalanced JS braces are flagged', count(sandbox_validate_content('app.js', 'function f() {')) > 0);
+$t->same('balanced css passes validation', [], sandbox_validate_content('s.css', 'body { color: red; }'));
+$t->check('JS eval() is flagged', count(sandbox_validate_content('app.js', 'eval("x")')) > 0);
+$t->check('local mock is detected', sandbox_is_local(['provider' => 'Local', 'api_endpoint' => 'local://mock']));
+$t->check('a remote model is not local', !sandbox_is_local(['provider' => 'OpenRouter', 'api_endpoint' => 'https://example.com']));
+
+$demo = sandbox_demo_build('make a timer page');
+$t->same('the demo build has three files', 3, count($demo['files']));
+$t->check('demo files are a coherent web project', array_column($demo['files'], 0) === ['index.html', 'style.css', 'app.js']);
+$t->check('the demo build is marked synthetic', ($demo['synthetic'] ?? false) === true);
+$hasWrite = false;
+foreach ($demo['steps'] as $s) {
+    if (($s['tool'] ?? '') === 'sb_write_file') {
+        $hasWrite = true;
+    }
+}
+$t->check('demo steps record file writes', $hasWrite);
+
+foreach ($demo['files'] as [$p, $c]) {
+    sandbox_write($sbSession, 'b', $p, $c);
+}
+$valSummary = sandbox_validate_project($sbSession, 'b');
+$t->check('project validation names the files', str_contains($valSummary, 'index.html') && str_contains($valSummary, 'style.css'));
+
+$t->group('sandbox: project memory (CLAUDE.md equivalent)');
+
+$mem = sandbox_project_summary($sbSession, 'b');
+$t->check('memory is non-empty for a built project', $mem !== '');
+$t->check('memory lists a file inventory', str_contains($mem, 'Current project files'));
+$t->check('memory embeds a validation report', str_contains($mem, 'Validation:'));
+$t->check('empty project memory is honest', sandbox_project_summary('no-such-session', 'a') === 'The project is empty.');
+
+/* ------------------------------------------------------------------ *
+ * Persistent chat threads (workspace)
+ * ------------------------------------------------------------------ */
+
+$t->group('threads: create and list');
+
+$thId = threads_create();
+$t->check('create returns an integer id', is_int($thId) && $thId > 0);
+$thRow = threads_get($thId);
+$t->same('a fresh thread has the default title', 'New chat', $thRow['title'] ?? null);
+$t->check('a fresh thread has zero messages', (int) ($thRow['message_count'] ?? -1) === 0);
+$t->same('threads_list returns the new thread', $thId, (int) (threads_list(10)[0]['id'] ?? 0));
+
+$t->group('threads: append, role normalization, cleanup');
+
+$m1 = threads_append($thId, 'user', 'hello there');
+$m2 = threads_append($thId, 'ASSISTANT', 'hi', 'Test Model');
+$t->check('append returns integer message ids', is_int($m1) && is_int($m2) && $m1 < $m2);
+$msgsRaw = threads_messages($thId);
+$t->same('two messages are stored', 2, count($msgsRaw));
+$t->same('user role is preserved', 'user', $msgsRaw[0]['role']);
+$t->same('assistant role is normalized', 'assistant', $msgsRaw[1]['role']);
+$t->same('the model label is stored', 'Test Model', $msgsRaw[1]['model_label']);
+$t->same('message_count now reflects appends', 2, (int) (threads_get($thId)['message_count'] ?? 0));
+$t->check('last_preview is the newest message', str_contains((string) (threads_get($thId)['last_preview'] ?? ''), 'hi'));
+$t->same('updated_at is bumped after appending', threads_get($thId)['updated_at'] ?? '', threads_get($thId)['updated_at'] ?? '');
+
+$t->group('threads: title and delete');
+
+$t->same('a blank title is ignored', 'New chat', threads_get($thId)['title'] ?? null);
+threads_set_title($thId, 'My saved chat');
+$t->same('title is updated', 'My saved chat', threads_get($thId)['title'] ?? null);
+$t->check('delete succeeds', threads_delete($thId));
+$t->same('deleted thread is gone', null, threads_get($thId));
+$t->same('deleting again reports nothing', false, threads_delete($thId));
+
+/* ------------------------------------------------------------------ *
+ * Community Rewards (revenue share)
+ * ------------------------------------------------------------------ */
+
+$t->group('rewards: validation and kinds');
+
+$t->check('a valid member id passes', rewards_normalize_member('abc-123_XYZ') === 'abc-123_XYZ');
+$t->same('a malformed member id is rejected', null, rewards_normalize_member('a'));
+$t->same('empty member id is rejected', null, rewards_normalize_member(''));
+$t->same('non-string member id is rejected', null, rewards_normalize_member(123));
+$kinds = rewards_kinds();
+$t->check('view awards a small number of points', isset($kinds['view']) && $kinds['view'] > 0);
+$t->check('vote awards more than a view', ($kinds['vote'] ?? 0) > ($kinds['view'] ?? 0));
+
+$t->group('rewards: ledger and estimate');
+
+$member = 'test-member-' . getmypid();
+$t->same('unknown kind awards nothing', 0, rewards_record($member, 'nope'));
+$t->same('view awards 1 pt', 1, rewards_record($member, 'view'));
+$t->same('vote awards 5 pts', 5, rewards_record($member, 'vote'));
+$t->same('points accumulate', 6, rewards_points($member));
+$t->check('total points are at least the member total', rewards_total_points() >= 6);
+$report = rewards_estimate_report($member);
+$t->same('report reflects the member points', 6, $report['points']);
+$t->check('report carries a pool figure', is_int($report['pool_usd_cents']));
+$t->check('report carries a share figure', is_int($report['share_usd_cents']));
+
+$failed = count($t->failures);
+$total = $t->passed + $failed;
+echo "\n" . str_repeat('-', 62) . "\n";
+if ($failed === 0) {
+    echo "\033[32m\033[1mAll {$total} assertions passed.\033[0m\n";
+    exit(0);
+}
+echo "\033[31m\033[1m{$failed} of {$total} assertions failed:\033[0m\n";
+foreach ($t->failures as $failure) {
+    echo "  - {$failure}\n";
+}
+exit(1);

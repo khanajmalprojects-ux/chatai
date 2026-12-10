@@ -1,0 +1,37 @@
+{
+  "_comment": "Roster fixture for tests/direct_dom.js. Deliberately mixes a router, a ready chat model and a model with no key, so the harness can assert that Max is offered, that an unready model is not, and that switching between the two modes is clean.",
+  "models": [
+    {
+      "id": 22,
+      "name": "OpenRouter Auto (Router)",
+      "provider": "OpenRouter",
+      "organization": "OpenRouter",
+      "model_type": "router",
+      "ready": true
+    },
+    {
+      "id": 16,
+      "name": "Llama 3.2 11B Vision",
+      "provider": "NVIDIA",
+      "organization": "NVIDIA",
+      "model_type": "chat",
+      "ready": true
+    },
+    {
+      "id": 8,
+      "name": "Arena Alpha",
+      "provider": "local",
+      "organization": "Arena",
+      "model_type": "chat",
+      "ready": true
+    },
+    {
+      "id": 99,
+      "name": "No Key Model",
+      "provider": "Together",
+      "organization": "Together",
+      "model_type": "chat",
+      "ready": false
+    }
+  ]
+}

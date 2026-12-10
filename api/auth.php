@@ -1,0 +1,56 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * POST /api/auth.php
+ *   { action: 'register'|'login'|'logout'|'me', ... }
+ *
+ * Email + password accounts. Sessions are httpOnly + SameSite=Lax. Never
+ * returns the password hash.
+ */
+header('Content-Type: application/json; charset=utf-8');
+
+require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/auth.php';
+
+require_method('POST');
+
+$data = request_json();
+$action = (string) ($data['action'] ?? '');
+
+switch ($action) {
+    case 'register':
+        $user = auth_register(
+            (string) ($data['email'] ?? ''),
+            (string) ($data['password'] ?? '')
+        );
+        if (!$user['ok']) {
+            json_error($user['error'] ?? 'Could not create the account.', 400);
+        }
+        json_ok(['user' => $user['user'], 'message' => 'Account created and signed in.']);
+        break;
+
+    case 'login':
+        $user = auth_login(
+            (string) ($data['email'] ?? ''),
+            (string) ($data['password'] ?? '')
+        );
+        if (!$user['ok']) {
+            json_error($user['error'] ?? 'Could not sign in.', 401);
+        }
+        json_ok(['user' => $user['user'], 'message' => 'Signed in.']);
+        break;
+
+    case 'logout':
+        auth_logout();
+        json_ok(['message' => 'Signed out.']);
+        break;
+
+    case 'me':
+        $user = auth_user();
+        json_ok(['user' => $user]);
+        break;
+
+    default:
+        json_error('Unknown action.', 400);
+}

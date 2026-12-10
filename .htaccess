@@ -1,0 +1,131 @@
+# chataiopensource - Apache hardening.
+#
+# The app is served from the project directory, which means database.db, .env
+# and the server-side includes all sit next to the pages. Without these rules a
+# stock Apache happily hands /.env and /database.db to anyone who asks, leaking
+# every provider API key, the admin password, and every prompt and model
+# response ever recorded.
+#
+# AllowOverride must be enabled for the site, or copy these rules into the
+# vhost. Only deny non-PHP source here: the public pages ARE .php files, so a
+# blanket FilesMatch on \.php$ would take the whole site offline.
+
+# NOTE ON WHAT IS LEGAL IN THIS FILE
+# ----------------------------------
+# This file is a *per-directory* config, so it may only use directives whose
+# context includes ".htaccess". Two directives that look like they belong here
+# do not, and their presence is not a harmless no-op - Apache refuses to start
+# serving the directory at all and answers every request, including the public
+# pages, with a 500:
+#
+#     <Directory "storage">     -> "<Directory not allowed here"  (fatal)
+#     php_admin_flag engine off -> inherited by subdirectories, would also
+#                                   disable PHP for the public pages
+#
+# Directory-scoped protection is therefore done with a nested .htaccess in the
+# directory being protected, which IS legal and is what this file points to:
+#
+#     includes/.htaccess        -> denies the server-side include library
+#     migrations/.htaccess      -> denies migration SQL and PHP halves
+#     tools/.htaccess           -> denies the CLI code generators
+#     tests/.htaccess           -> denies the regression harness
+#     uploads/.htaccess         -> allows image types only, no execution
+#
+# This was verified against Apache 2.4 rather than assumed: the previous
+# version of this file contained a <Directory> block and every single request
+# returned 500. It appeared to work only because `php -S` ignores .htaccess
+# entirely, so the dev server could never surface it.
+
+# --- Never serve dotfiles (.env, .git, .htpasswd, .htaccess itself) -------
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# --- Never serve the database --------------------------------------------
+# -journal / -wal / -shm are the SQLite sidecars; leaking any of them alongside
+# a .db is enough to reconstruct or corrupt the data. The ([.-]|$) tail also
+# covers suffixed copies in the web root (database.db.bak-*, *.db-wal, ...),
+# mirroring router.php which enforces the same rule on `php -S`.
+<FilesMatch "\.(db|db-journal|db-wal|db-shm|sqlite|sqlite3)([.-]|$)">
+    Require all denied
+</FilesMatch>
+
+# --- Never serve raw server-side sources, logs or backups -----------------
+# .php is deliberately absent: those files must keep executing. The ([.-]|$)
+# tail covers suffixed copies (schema.sql.bak, x.bak-1, ...) like router.php.
+<FilesMatch "\.(sql|log|inc|bak|orig|rej|swp|ini|example|env)([.-]|$)">
+    Require all denied
+</FilesMatch>
+
+# --- Never serve the dev-server router -----------------------------------
+# router.php is only for `php -S` (which ignores this file); on Apache it
+# would render an empty 200, so deny it for parity with its self-deny.
+<Files "router.php">
+    Require all denied
+</Files>
+
+# --- No directory listings, no CGI ---------------------------------------
+Options -Indexes -ExecCGI
+ServerSignature Off
+
+# --- Branded 404 ---------------------------------------------------------
+# Unknown pages render 404.html instead of the server default. router.php
+# enforces the same page on `php -S`, which would otherwise fall through to
+# the index page with a 200 (this PHP build serves index.php for unknown root
+# paths). Share links and admin.php keep their own responses; only paths that
+# match no file land here.
+ErrorDocument 404 /404.html
+
+# --- Cache public assets ---------------------------------------------------
+# The stylesheets, client scripts, icons and sitemap change only on deploy, so
+# a week of client caching is safe. HTML pages, the APIs and uploads are
+# deliberately excluded: battles, votes and the leaderboard must never be
+# served stale, and upload URLs are content-addressed already.
+# Mirrors router_cache_policy() in router.php, which sends the same policy on
+# the dev server: versioned-by-content uploads are immutable (a year), while
+# stylesheets and scripts carry no filename fingerprint, so they get one hour
+# plus revalidation instead of a week - long enough to make repeat page loads
+# free, short enough that a deploy never sits behind a stale stylesheet.
+# Apache already sends Last-Modified/ETag for static files, so revalidation
+# works with no further configuration.
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 1 hour"
+    ExpiresByType application/javascript "access plus 1 hour"
+    ExpiresByType image/svg+xml "access plus 1 hour"
+    ExpiresByType application/xml "access plus 1 day"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/gif "access plus 1 year"
+</IfModule>
+<IfModule mod_headers.c>
+    Header always set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#^/uploads/[0-9a-f]{64}\.(jpg|png|webp|gif)$#"
+</IfModule>
+
+# --- Response headers ----------------------------------------------------
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    # Same-origin only: the search dialog, leaderboard and share pages are
+    # useless inside someone else's iframe (clickjacking).
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
+
+# --- Uploads -------------------------------------------------------------
+# uploads/ IS web-readable on purpose: api/upload.php returns these URLs and
+# the client renders them in <img src>. What must not happen is the directory
+# being used to host executable content, so uploads/.htaccess allow-lists the
+# image extensions and denies execution. Uploads are additionally capped in PHP
+# (upload_max_filesize / post_max_size) and re-validated by api/upload.php,
+# which stores every file as <sha256>.<ext> with the extension taken from a
+# fixed allow-list.
+#
+# If mod_rewrite is available, these two lines also remove the URL space for
+# the directories that ship their own .htaccess. They are wrapped in IfModule
+# so the site still hardens on a server without mod_rewrite.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(includes|migrations|tools|tests|storage)/ - [R=404,L]
+</IfModule>
