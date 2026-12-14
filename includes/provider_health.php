@@ -37,6 +37,7 @@ declare(strict_types=1);
 if (!function_exists('health_is_retryable')) {
     function health_is_retryable(int $status, string $error = ''): bool
     {
+        $low = strtolower($error);
         // A transport failure (DNS, TLS, connect timeout, reset) arrives as 0.
         if ($status === 0) {
             return true;
@@ -44,16 +45,33 @@ if (!function_exists('health_is_retryable')) {
         if ($status === 408 || $status === 425 || $status === 429) {
             return true;
         }
+        // 404 is the "no such interface/model" status — a provider that does
+        // not know the model, not a client mistake, so another model can try.
+        if ($status === 404) {
+            return true;
+        }
         // Upstream gateway / edge failures. 529 and 524 are the non-standard
         // ones Cloudflare and friends emit when they give up on an origin.
         if (in_array($status, [500, 502, 503, 504, 520, 521, 522, 523, 524, 529], true)) {
             return true;
         }
+        // The model itself is no longer served — renamed, removed, or moved to
+        // a paid tier ("This model is unavailable for free… use this slug").
+        // That is a property of the *model*, not the prompt, so a different
+        // model can still fight, and a replacement is worth one try no matter
+        // which HTTP status the provider used to say so.
+        foreach (['model not found', 'model not available', 'not available for free',
+                  'unavailable for free', 'does not exist', 'doesn\'t exist',
+                  'model does not exist', 'no access to', 'access to this model',
+                  'paid version is available', 'use this slug instead'] as $needle) {
+            if ($needle !== '' && str_contains($low, $needle)) {
+                return true;
+            }
+        }
         // Some providers answer 200 with a body that is really an error, e.g.
         // a JSON error object instead of a completion. That is an upstream
         // problem, not a bad prompt, so it is worth one more model.
         if ($status >= 200 && $status < 300) {
-            $low = strtolower($error);
             foreach (['rate limit', 'overloaded', 'temporarily unavailable', 'try again',
                       'service unavailable', 'capacity', 'no capacity', 'timeout',
                       'upstream', 'internal error'] as $needle) {

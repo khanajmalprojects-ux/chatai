@@ -44,7 +44,7 @@ check('no third-party script is injected for delivery', !/<script\s+src=["']http
 
 console.log('\nnotify: wiring');
 check('shell loads the notify module', /assets\/notify\.js/.test(shell));
-check('notify is injected unconditionally (survives page script overrides)', /<script src="assets\/notify\.js"/.test(shell) && /src="assets\/notify\.js"/.test(shell) && !/\[ 'assets\/app\.js', 'assets\/notify\.js'\]/.test(shell));
+check('notify is injected unconditionally (survives page script overrides)', /arena_asset\('assets\/notify\.js'\)/.test(shell) && !/\[ 'assets\/app\.js', 'assets\/notify\.js'\]/.test(shell));
 check('shell renders a notify toggle', /id="notify-toggle"/.test(shell));
 check('toggle has a label', /notify-label/.test(shell));
 check('toggle has a status dot', /notify-dot/.test(shell));

@@ -25,7 +25,11 @@ if (!function_exists('auth_session_start')) {
             'lifetime' => 0,
             'path' => '/',
             'httponly' => true,
-            'samesite' => 'Lax',
+            // Over HTTPS the session cookie is cross-site-capable (SameSite=None)
+            // so the Next.js frontend on another origin can authenticate via
+            // credentials:'include'. On plain HTTP (local dev) stay Lax, since
+            // browsers reject SameSite=None without Secure anyway.
+            'samesite' => $secure ? 'None' : 'Lax',
             'secure' => $secure,
         ]);
         session_name('CHATAIO_AUTH');

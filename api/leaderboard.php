@@ -455,6 +455,37 @@ if ($cats === []) {
 $allVotesStmt = $pdo->query('SELECT COUNT(*) AS n FROM votes');
 $storedVotes = (int) (($allVotesStmt === false ? [] : $allVotesStmt->fetch())['n'] ?? 0);
 
+$countScalar = static function (string $sql) use ($pdo): int {
+    $stmt = $pdo->query($sql);
+    $row = $stmt === false ? false : $stmt->fetch();
+    return $row === false ? 0 : (int) ((array) $row)['n'] ?? 0;
+};
+$dataset = [
+    'battles' => $storedVotes,
+    'voted' => $decidedBattles,
+    'turns' => $countScalar('SELECT COUNT(*) AS n FROM battle_turns'),
+    'feedback' => $countScalar('SELECT COUNT(*) AS n FROM vote_feedback'),
+    'models' => (int) ($stats['total_models'] ?? 0),
+    'categories' => count($cats),
+    'by_category' => [],
+];
+try {
+    $catRows = $pdo->query(
+        "SELECT c.label AS label, c.slug AS slug, COUNT(v.id) AS total
+           FROM categories c
+           LEFT JOIN votes v ON v.category = c.slug
+          GROUP BY c.slug
+          ORDER BY total DESC, c.sort_order ASC"
+    )->fetchAll();
+    foreach ($catRows as $crow) {
+        $dataset['by_category'][] = [
+            'label' => (string) $crow['label'],
+            'slug' => (string) $crow['slug'],
+            'total' => (int) $crow['total'],
+        ];
+    }
+} catch (Throwable) { /* leave by_category empty */ }
+
 jsonResponse([
     'ok' => true,
     'category' => $category,
@@ -465,6 +496,7 @@ jsonResponse([
     'stats' => $stats,
     'total_battles' => $decidedBattles,
     'total_votes' => $storedVotes,
+    'dataset' => $dataset,
     'leaderboard' => $legacy,
     // Echoed so the client renders the active filter set instead of guessing it
     // from its own controls, which can drift when a param is clamped or dropped.

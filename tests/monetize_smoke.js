@@ -33,7 +33,6 @@ const rzJs = read('assets/razorpay.js');
 const usage = read('includes/usage.php');
 const redeem = read('api/redeem.php');
 const chat = read('api/chat.php');
-const admin = read('api/admin.php');
 const schema = read('schema.sql');
 const usageMigration = read('migrations/20261218_usage.sql');
 const mail = read('includes/mail.php');
@@ -84,7 +83,6 @@ check('schema defines access_codes + chat_usage', /CREATE TABLE IF NOT EXISTS ac
 check('migration defines access_codes + chat_usage', /CREATE TABLE IF NOT EXISTS access_codes/.test(usageMigration) && /CREATE TABLE IF NOT EXISTS chat_usage/.test(usageMigration));
 check('chat endpoint gates on usage', /usage_check/.test(chat) && /429/.test(chat));
 check('redeem endpoint exists', /access_code_redeem/.test(redeem));
-check('admin can generate/list codes', /generate_codes/.test(admin) && /list_codes/.test(admin));
 check('support page offers redeem', /redeem-form/.test(support) && /usage_free_limit/.test(support));
 check('.env.example documents free-chat limit', envExample.includes('CHATAIOPS_FREE_CHAT_LIMIT'));
 

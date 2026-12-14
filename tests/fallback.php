@@ -188,6 +188,9 @@ $cases = [
     ['unauthorized', 401, 'Incorrect API key', false],
     ['forbidden', 403, '', false],
     ['no credit', 402, 'Payment required', false],
+    ['unknown model', 404, 'No such model', true],
+    ['model moved to paid tier', 400, 'This model is unavailable for free. The paid version is available now - use this slug instead', true],
+    ['model not found text', 200, 'Model not found', true],
     ['ok', 200, 'fine', false],
 ];
 foreach ($cases as [$label, $status, $error, $want]) {

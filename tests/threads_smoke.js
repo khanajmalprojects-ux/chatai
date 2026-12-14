@@ -55,7 +55,7 @@ check('workspace.php loads its script', /assets\/workspace\.js/.test(page));
 check('workspace.php has model selects', /ws-model-a/.test(page) && /ws-model-b/.test(page));
 check('workspace.php has a composer', /ws-form/.test(page));
 check('workspace.php has a threads rail', /thread-list/.test(page));
-check('shell sidebar lists the workspace', /'workspace' => \['href' => 'workspace\.php'/.test(shell));
+check('shell sidebar lists the workspace', /href="workspace\.php"/.test(shell));
 
 console.log('\nthreads: client wiring');
 check('workspace.js calls the threads API', /api\/threads\.php/.test(js));

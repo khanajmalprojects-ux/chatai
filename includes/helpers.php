@@ -62,6 +62,24 @@ if (!function_exists('json_error')) {
     }
 }
 
+if (!function_exists('api_error')) {
+    /**
+     * Emit a standardized API error with a stable machine-readable code.
+     *
+     * @param string $code    Stable error code (e.g. "RATE_LIMIT", "NOT_FOUND")
+     * @param string $message Human-readable message
+     * @param int    $status  HTTP status
+     * @param array  $extra   Additional payload fields
+     */
+    function api_error(string $code, string $message, int $status = 400, array $extra = []): never
+    {
+        json_response(
+            ['ok' => false, 'error' => $message, 'code' => $code] + $extra,
+            $status
+        );
+    }
+}
+
 if (!function_exists('handle_fatal')) {
     /**
      * Turn a fatal PHP error into a JSON payload for API calls so the frontend
@@ -399,18 +417,6 @@ if (!function_exists('validate_slug')) {
     }
 }
 
-if (!function_exists('validate_name')) {
-    function validate_name(mixed $name, int $maxLength = 80): ?string
-    {
-        if (!is_scalar($name)) {
-            return null;
-        }
-        $name = clean_text((string) $name, $maxLength);
-        $name = preg_replace('/\s+/u', ' ', $name) ?? '';
-        return $name === '' ? null : $name;
-    }
-}
-
 /* ------------------------------------------------------------------ *
  * Misc
  * ------------------------------------------------------------------ */
@@ -546,3 +552,77 @@ if (!function_exists('battle_history_window')) {
         return $flat;
     }
 }
+
+/* ------------------------------------------------------------------ *
+ * CORS / cross-origin bridge (for the Next.js frontend)
+ * ------------------------------------------------------------------ */
+
+if (!function_exists('cors_allowed_origins')) {
+    /**
+     * Origins permitted to call the JSON APIs cross-origin (comma-separated in
+     * CHATAIOPS_CORS_ORIGIN). Empty list = same-origin only.
+     *
+     * @return string[]
+     */
+    function cors_allowed_origins(): array
+    {
+        $raw = env('CHATAIOPS_CORS_ORIGIN', '');
+        return array_values(array_filter(array_map('trim', explode(',', (string) $raw))));
+    }
+}
+
+if (!function_exists('cors_origin_is_allowed')) {
+    function cors_origin_is_allowed(string $origin): bool
+    {
+        if ($origin === '') {
+            return true; // Non-browser client (curl, webhook) — nothing to compare.
+        }
+        if (in_array($origin, cors_allowed_origins(), true)) {
+            return true;
+        }
+        // Same-origin: the request's own scheme + host.
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '');
+        return $origin === $scheme . '://' . rtrim($host, '/');
+    }
+}
+
+if (!function_exists('handle_cors')) {
+    /**
+     * Emit CORS headers for allowed origins and answer OPTIONS preflights. Also
+     * rejects state-changing requests from disallowed cross-site origins (a
+     * CSRF guard that matters once the session cookie is SameSite=None).
+     */
+    function handle_cors(): void
+    {
+        if (!is_api_request()) {
+            return;
+        }
+        $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+        if ($origin !== '' && in_array($origin, cors_allowed_origins(), true)) {
+            header('Access-Control-Allow-Origin: ' . $origin);
+            header('Access-Control-Allow-Credentials: true');
+            header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+            header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+            header('Vary: Origin');
+        }
+
+        if ($method === 'OPTIONS') {
+            http_response_code(204);
+            exit;
+        }
+
+        if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)
+            && $origin !== ''
+            && !cors_origin_is_allowed($origin)) {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'error' => 'Cross-origin request blocked.']);
+            exit;
+        }
+    }
+}
+
+handle_cors();

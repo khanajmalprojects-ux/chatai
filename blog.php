@@ -120,7 +120,7 @@ foreach (array_values($posts) as $i => $post) {
     ];
 }
 ?>
-<script type="application/ld+json"><?= json_encode($blogLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>
+<script type="application/ld+json" nonce="<?= csp_nonce() ?>"><?= json_encode($blogLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>
 
 <main class="page-content doc-page" id="main-content">
     <div class="page-width narrow">

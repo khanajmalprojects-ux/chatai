@@ -17,32 +17,32 @@ require_once __DIR__ . '/../includes/helpers.php';
 require_method('POST');
 
 if (!rate_limit('vote_' . client_ip(), 30, 60)) {
-    json_response(['error' => 'Rate limit exceeded. Please try again later.'], 429);
+    api_error('RATE_LIMIT', 'Rate limit exceeded. Please try again later.', 429, ['retry_after' => 60]);
 }
 
 $data = chatai_read_json_body();
 $winner = strtolower(trim((string) ($data['winner'] ?? $data['vote'] ?? '')));
 if (!in_array($winner, ['a', 'b', 'tie', 'both_bad'], true)) {
-    json_response(['error' => 'Winner must be "a", "b", "tie", or "both_bad".'], 400);
+    api_error('INVALID_WINNER', 'Winner must be "a", "b", "tie", or "both_bad".', 400);
 }
 
 $pdo = get_db();
 $battleId = (int) ($data['battle_id'] ?? 0);
 if ($battleId <= 0) {
-    json_response(['error' => 'A battle_id from api/chat.php is required.'], 400);
+    api_error('MISSING_BATTLE_ID', 'A battle_id from api/chat.php is required.', 400);
 }
 $battle = fetch_battle($battleId);
 if ($battle === null) {
-    json_response(['error' => 'Battle not found.'], 404);
+    api_error('BATTLE_NOT_FOUND', 'Battle not found.', 404);
 }
 
 $modelAId = (int) $battle['model_a_id'];
 $modelBId = (int) $battle['model_b_id'];
 if ($modelAId <= 0 || $modelBId <= 0 || $modelAId === $modelBId) {
-    json_response(['error' => 'This battle does not contain two votable models.'], 400);
+    api_error('NOT_VOTABLE', 'This battle does not contain two votable models.', 400);
 }
 if (battle_is_voted($battle)) {
-    json_response(['error' => 'This battle has already been voted on.'], 409);
+    api_error('ALREADY_VOTED', 'This battle has already been voted on.', 409);
 }
 $ranked = (($battle['category'] ?? 'overall') !== 'unranked');
 
@@ -62,7 +62,7 @@ if ($turnStmt->fetch() !== false) {
     $hasResponse = true;
 }
 if (!$hasResponse) {
-    json_response(['error' => 'This battle has no responses to compare yet.'], 409);
+    api_error('NO_RESPONSES', 'This battle has no responses to compare yet.', 409);
 }
 
 $bothBad = $winner === 'both_bad' ? 1 : 0;
@@ -104,7 +104,7 @@ try {
         // exit(), which would leave a PDO transaction dangling until the
         // connection closes. Roll back explicitly and report after.
         $pdo->rollBack();
-        json_response(['error' => 'One or both models were not found.'], 404);
+        api_error('MODEL_NOT_FOUND', 'One or both models were not found.', 404);
     }
 
     // Claim the row. The WHERE clause is the compare-and-swap: it only matches a
@@ -160,29 +160,28 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    json_response(['error' => 'Failed to record vote: ' . $e->getMessage()], 500);
+    api_error('VOTE_FAILED', 'Failed to record vote: ' . $e->getMessage(), 500);
 }
 
 // Post-commit arbitration. Only now is the write visible and the token readable.
 $persisted = fetch_battle($battleId);
 if ($persisted === null) {
-    json_response(['error' => 'The vote could not be saved. Please try again.'], 500);
+    api_error('VOTE_FAILED', 'The vote could not be saved. Please try again.', 500);
 }
 $persistedToken = (string) ($persisted['vote_token'] ?? '');
 if ($persistedToken === '') {
     // Our UPDATE wrote nothing and nobody else's is visible: the row is still
     // unclaimed. Treat as a transient failure rather than a lost race.
-    json_response(['error' => 'The vote could not be saved. Please try again.'], 500);
+    api_error('VOTE_FAILED', 'The vote could not be saved. Please try again.', 500);
 }
 if (!hash_equals($claimToken, $persistedToken)) {
     // Another request claimed this battle first. Its vote stands; ours is a
     // no-op. Report 409 and, importantly, do NOT report our ratings as the new
     // ones - the other vote's deltas are the real ones.
-    json_response([
-        'error' => 'This battle has already been voted on.',
+    api_error('ALREADY_VOTED', 'This battle has already been voted on.', 409, [
         'success' => false,
         'battle_id' => $battleId,
-    ], 409);
+    ]);
 }
 
 // Keep the stored Bradley-Terry ratings tracking the leaderboard. Ranked

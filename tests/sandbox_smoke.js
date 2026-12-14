@@ -61,7 +61,7 @@ console.log('\nsandbox: page + shell');
 check('sandbox.php loads its script', /assets\/sandbox\.js/.test(page));
 check('sandbox.php renders the composer', /id="sandbox-form"/.test(page));
 check('sandbox.php renders two side panels', /data-side="a"/.test(page) && /data-side="b"/.test(page));
-check('sidebar links the sandbox', /'sandbox' => \['href' => 'sandbox\.php'/.test(shell));
+check('sidebar links the sandbox', /href="sandbox\.php"/.test(shell));
 
 console.log('\nsandbox: agentic depth (memory + auto-verify)');
 check('module defines project summary (memory)', /function sandbox_project_summary\s*\(/.test(sandboxInclude));

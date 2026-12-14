@@ -13,6 +13,65 @@ if (!function_exists('arena_escape')) {
     }
 }
 
+if (!defined('ASSET_VERSION')) {
+    // Bump when CSS/JS assets change so browsers drop cached copies. A single
+    // constant keeps every asset on the same release stamp instead of a handful
+    // of hand-edited ?v=N markers.
+    define('ASSET_VERSION', '4');
+}
+
+if (!function_exists('arena_asset')) {
+    function arena_asset(string $path): string
+    {
+        $base = preg_replace('/\?v=[^&]*/', '', $path) ?? $path;
+        return $base . '?v=' . ASSET_VERSION;
+    }
+}
+
+if (!defined('CSP_NONCE')) {
+    // Per-request nonce for the owned inline <script> blocks (theme toggle, ad
+    // deferral, support-page handlers). Minted once so the CSP header and every
+    // nonce attribute agree; the header must come from PHP because Apache cannot
+    // know this random value.
+    define('CSP_NONCE', base64_encode(random_bytes(16)));
+}
+
+if (!function_exists('csp_nonce')) {
+    function csp_nonce(): string
+    {
+        return CSP_NONCE;
+    }
+}
+
+if (!function_exists('csp_header')) {
+    /**
+     * Emit the Content-Security-Policy header. Sent only from arena_head(),
+     * which is the single place the nonce is known; adding a second, static CSP
+     * in .htaccess/router.php would intersect with this one (browsers enforce
+     * the strictest combination) and is deliberately avoided.
+     */
+    function csp_header(): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+        $n = CSP_NONCE;
+        $policy = "default-src 'self'; "
+            . "script-src 'self' 'nonce-$n' https://5gvci.com https://nap5k.com https://checkout.razorpay.com; "
+            . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; "
+            . "font-src 'self' https://fonts.gstatic.com; "
+            . "img-src 'self' data: blob: https:; "
+            . "connect-src 'self' https: wss:; "
+            . "media-src 'self' blob: https:; "
+            . "frame-src https://checkout.razorpay.com https://5gvci.com https://nap5k.com; "
+            . "frame-ancestors 'none'; "
+            . "object-src 'none'; "
+            . "base-uri 'self'; "
+            . "form-action 'self' https://checkout.razorpay.com";
+        header('Content-Security-Policy: ' . $policy);
+    }
+}
+
 if (!function_exists('arena_ad_tag')) {
     /**
      * The site-wide third-party ad tag.
@@ -98,7 +157,8 @@ if (!function_exists('arena_ad_tag_nap5k')) {
         //   ([document.documentElement, document.body].filter(Boolean)
         //   .pop().appendChild(document.createElement('script')))</script>
         return sprintf(
-            '    <script>(function(s){s.dataset.zone=\'%s\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>' . "\n",
+            '    <script nonce="%s">(function(s){s.dataset.zone=\'%s\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>' . "\n",
+            csp_nonce(),
             arena_escape($zone)
         );
     }
@@ -124,7 +184,7 @@ if (!function_exists('arena_ad_tag_nap5k')) {
             . $gvci
             . $nap
             . '</template>' . "\n"
-            . '<script>'
+            . '<script nonce="' . csp_nonce() . '">'
             . '(function(){'
             . 'var c=null;try{c=localStorage.getItem("arena-consent");}catch(e){}'
             . 'function inject(){'
@@ -161,19 +221,20 @@ if (!function_exists('arena_head')) {
      */
     function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false): void
     {
+        csp_header();
         $extra = '';
         foreach ($scripts as $script) {
             if ($script === 'assets/app.js') {
                 continue;
             }
-            $extra .= sprintf('<script src="%s" defer></script>' . "\n    ", arena_escape($script));
+            $extra .= sprintf('<script src="%s" defer></script>' . "\n    ", arena_escape(arena_asset($script)));
         }
         // Global modules. A page's own $scripts array REPLACES the default, so
         // anything that must exist on every page is injected here,
         // unconditionally, rather than being added to the default list where a
         // page-level override would drop it.
-        $extra .= '    <script src="assets/notify.js" defer></script>' . "\n    ";
-        $extra .= '    <script src="assets/rewards.js" defer></script>' . "\n    ";
+        $extra .= '    <script src="' . arena_escape(arena_asset('assets/notify.js')) . '" defer></script>' . "\n    ";
+        $extra .= '    <script src="' . arena_escape(arena_asset('assets/rewards.js')) . '" defer></script>' . "\n    ";
         // Shared battles are one person's conversation. Keep them out of
         // search indexes at the source, not via JS after the fact.
         $robots = $page === 'battle-share' ? '    <meta name="robots" content="noindex, nofollow">' . "\n" : '';
@@ -222,7 +283,7 @@ if (!function_exists('arena_head')) {
     <meta name="twitter:description" content="<?= $escDescription ?>">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
         (() => {
             try {
                 const saved = localStorage.getItem('arena-theme') || 'system';
@@ -233,13 +294,13 @@ if (!function_exists('arena_head')) {
             }
         })();
     </script>
-    <link rel="stylesheet" href="assets/style.css">
-    <link rel="stylesheet" href="assets/polish.css">
-    <link rel="stylesheet" href="assets/responsive.css">
-    <link rel="stylesheet" href="tokens.css">
-    <link rel="stylesheet" href="base.css">
-    <link rel="stylesheet" href="assets/lumen-apply.css">
-    <script src="assets/app.js" defer></script>
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/style.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/polish.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/responsive.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('tokens.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('base.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/lumen-apply.css')) ?>">
+    <script src="<?= arena_escape(arena_asset('assets/app.js')) ?>" defer></script>
     <?= $extra ?><?= $deferredAds ?>
 </head>
 <body class="<?= arena_escape($bodyClass) ?>" data-page="<?= arena_escape($page) ?>"<?= $arena !== '' ? ' data-arena="' . arena_escape($arena) . '"' : '' ?>>
@@ -305,6 +366,66 @@ if (!function_exists('arena_sidebar')) {
                         </button>
                     </nav>
                 </div>
+
+                <section class="sidebar-group" aria-labelledby="group-tools-title">
+                    <div class="sidebar-section-label"><span id="group-tools-title">Tools</span></div>
+                    <a class="sidebar-link<?= $active === 'sandbox' ? ' is-active' : '' ?>" href="sandbox.php"<?= $active === 'sandbox' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-bug"></use></svg>
+                        <span>Sandbox</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'workspace' ? ' is-active' : '' ?>" href="workspace.php"<?= $active === 'workspace' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-columns"></use></svg>
+                        <span>Workspace</span>
+                    </a>
+                </section>
+
+                <section class="sidebar-group" aria-labelledby="group-arenas-title">
+                    <div class="sidebar-section-label"><span id="group-arenas-title">Arenas</span></div>
+                    <a class="sidebar-link<?= $active === 'code' ? ' is-active' : '' ?>" href="code.php"<?= $active === 'code' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-code"></use></svg>
+                        <span>Code</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'webdev' ? ' is-active' : '' ?>" href="webdev.php"<?= $active === 'webdev' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-columns"></use></svg>
+                        <span>WebDev</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'copilot' ? ' is-active' : '' ?>" href="copilot.php"<?= $active === 'copilot' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+                        <span>Copilot</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'vision' ? ' is-active' : '' ?>" href="vision.php"<?= $active === 'vision' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-search"></use></svg>
+                        <span>Vision</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'search' ? ' is-active' : '' ?>" href="search-arena.php"<?= $active === 'search' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-filter"></use></svg>
+                        <span>Search</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'document' ? ' is-active' : '' ?>" href="document.php"<?= $active === 'document' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-book"></use></svg>
+                        <span>Document</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'image' ? ' is-active' : '' ?>" href="image.php"<?= $active === 'image' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-pen"></use></svg>
+                        <span>Image</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'image-edit' ? ' is-active' : '' ?>" href="image-edit.php"<?= $active === 'image-edit' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-sliders"></use></svg>
+                        <span>Image Edit</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'video' ? ' is-active' : '' ?>" href="video.php"<?= $active === 'video' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-clock"></use></svg>
+                        <span>Video</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'agents' ? ' is-active' : '' ?>" href="agents.php"<?= $active === 'agents' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-users"></use></svg>
+                        <span>Agent Battle</span>
+                    </a>
+                    <a class="sidebar-link<?= $active === 'models' ? ' is-active' : '' ?>" href="explorer.php"<?= $active === 'models' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-chart"></use></svg>
+                        <span>Explorer</span>
+                    </a>
+                </section>
 
                 <section class="history-section" aria-labelledby="history-title">
                     <div class="sidebar-section-label">

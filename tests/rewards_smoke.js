@@ -52,7 +52,7 @@ check('client reports activity', /api\/rewards\.php/.test(js));
 check('client renders a widget', /rewards-widget/.test(js));
 check('widget has a Share & earn action', /rewards-share/.test(js) && /report\('share'\)/.test(js));
 check('shell loads the rewards client', /assets\/rewards\.js/.test(shell));
-check('rewards is injected unconditionally (survives page script overrides)', /<script src="assets\/rewards\.js"/.test(shell) && !/\[ 'assets\/app\.js', 'assets\/rewards\.js'\]/.test(shell));
+check('rewards is injected unconditionally (survives page script overrides)', /arena_asset\('assets\/rewards\.js'\)/.test(shell) && !/\[ 'assets\/app\.js', 'assets\/rewards\.js'\]/.test(shell));
 check('vote flow awards points', /ArenaRewards\.report\('vote'\)/.test(script));
 check('polish.css styles the widget', /\.rewards-widget/.test(css));
 

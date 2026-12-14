@@ -1519,7 +1519,6 @@ $noAds = [
     'image.php' => [], 'image-edit.php' => [], 'video.php' => [],
     'agents.php' => [],
     'compare.php' => [], 'direct.php' => [], 'battle.php' => ['id' => '1'],
-    'admin.php' => [],
 ];
 foreach ($noAds as $file => $get) {
     $html = render_page($root, $file, $get);
@@ -1568,7 +1567,7 @@ putenv('CHATAIOPS_AD_ZONE');
 // including the battle and admin pages the first tag is excluded from. Both
 // page lists are asserted because "everywhere" silently shrinking to
 // "reference pages" would be lost revenue with no error anywhere.
-$NAP_TAG = '<script>(function(s){s.dataset.zone=\'11928669\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>';
+$NAP_TAG = '<script nonce="' . CSP_NONCE . '">(function(s){s.dataset.zone=\'11928669\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>';
 foreach (array_merge($noAds, $withAds) as $file => $get) {
     $html = render_page($root, $file, $get);
     $t->contains($file . ' carries the nap5k tag', 'nap5k.com/tag.min.js', $html);
@@ -1652,11 +1651,11 @@ foreach ($routerMissing as $uri => $want) {
     $t->same("router 404s {$uri}", $want, [$handled, $code]);
 }
 // Rotation guard: the models.active flag is admin curation (plus model
-// registration migrations). Only api/admin.php's set_active action may flip it
-// at runtime - a second writer, even a well-meaning "repair" routine, would
-// silently undo the admin's curation with no audit trail, which is how the
-// rotation once grew 14 dead models overnight with no error anywhere.
-$t->group('rotation: only the admin flips active flags');
+// registration migrations). With the admin API retired there is no runtime
+// writer at all - a writer, even a well-meaning "repair" routine, would
+// silently undo curation with no audit trail, which is how the rotation once
+// grew 14 dead models overnight with no error anywhere.
+$t->group('rotation: no runtime writer flips active flags');
 $activeWriters = [];
 foreach (glob($root . '/includes/*.php') ?: [] as $file) {
     $src = (string) @file_get_contents($file);
@@ -1665,15 +1664,12 @@ foreach (glob($root . '/includes/*.php') ?: [] as $file) {
     }
 }
 foreach (glob($root . '/api/*.php') ?: [] as $file) {
-    if (basename($file) === 'admin.php') {
-        continue;
-    }
     $src = (string) @file_get_contents($file);
     if (preg_match('/SET\s+active\s*=/i', $src) === 1) {
         $activeWriters[] = 'api/' . basename($file);
     }
 }
-$t->same('no runtime writer of models.active outside api/admin.php', [], $activeWriters);
+$t->same('no runtime writer of models.active', [], $activeWriters);
 
 [$apiHandled, $apiCode, $apiMessage] = router_decide('/api/no-such-endpoint-xyz.php');
 $t->same('a missing API route answers JSON', '{"ok":false,"error":"Not found."}', $apiMessage);

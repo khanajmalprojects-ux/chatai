@@ -14,7 +14,7 @@ arena_head(
     'Agent · chataiopensource.com',
     'A proactive, tool-using agent that solves problems in a terminal.',
     'page-agent',
-    ['assets/app.js', 'assets/agent.js?v=2'],
+    ['assets/app.js', 'assets/agent.js'],
     'agent'
 );
 arena_sidebar('agent');

@@ -24,7 +24,7 @@ require_method('POST');
 
 $clientIp = get_client_ip();
 if (!rate_limit('chat_' . $clientIp, 20, 60)) {
-    json_response(['error' => 'Rate limit exceeded. Please try again later.'], 429);
+    api_error('RATE_LIMIT', 'Rate limit exceeded. Please try again later.', 429, ['retry_after' => 60]);
 }
 
 $data = chatai_read_json_body();
@@ -33,7 +33,7 @@ $data = chatai_read_json_body();
 // accepts is never silently truncated here.
 $prompt = chatai_sanitize_input((string) ($data['prompt'] ?? ''), prompt_limit_for_arena((string) ($data['arena'] ?? 'text')));
 if ($prompt === '') {
-    json_response(['error' => 'Prompt cannot be empty.'], 400);
+    api_error('EMPTY_PROMPT', 'Prompt cannot be empty.', 400);
 }
 
 $mode = strtolower(trim((string) ($data['mode'] ?? 'battle')));
@@ -414,7 +414,7 @@ $triedB = [(int) $modelB['id']];
 // pick while the response still claimed to be Max.
 $maySubstitute = ($mode === 'battle');
 
-if (!$streamingDone && $turnIndex === 1 && $maySubstitute) {
+if ($turnIndex === 1 && $maySubstitute) {
     for ($i = 0; $i < $max_retries; $i++) {
         if ($resultA['ok'] && $resultB['ok']) break;
 

@@ -371,6 +371,9 @@ if (!function_exists('model_can_fight')) {
             // Search grounding is injected server-side as text; any chat or
             // router model can answer from it.
             'search' => $type === 'chat' || $type === 'router',
+            // Audio arena: any chat/router model can answer about an audio
+            // prompt (transcription/description is text output).
+            'audio' => $type === 'chat' || $type === 'router',
             default => $type === 'chat' || $type === 'router',
         };
     }
@@ -389,41 +392,6 @@ if (!function_exists('model_display_name')) {
             return $label !== '' ? $label : 'Codename model';
         }
         return (string) ($model['name'] ?? 'Unknown model');
-    }
-}
-
-if (!function_exists('fetch_arenas')) {
-    /**
-     * Arena rows for navigation/tabs. Falls back to the code registry when the
-     * table is missing (pre-migration database), so pages never fatal.
-     *
-     * @return list<array{slug:string,label:string,modality:string,ranked:int,description:string,sort_order:int}>
-     */
-    function fetch_arenas(): array
-    {
-        try {
-            $stmt = db()->query('SELECT slug, label, modality, ranked, description, sort_order FROM arenas ORDER BY sort_order ASC');
-            $rows = $stmt === false ? [] : $stmt->fetchAll();
-            if ($rows !== []) {
-                return array_map(static fn (array $r): array => [
-                    'slug' => (string) $r['slug'],
-                    'label' => (string) $r['label'],
-                    'modality' => (string) ($r['modality'] ?? 'text'),
-                    'ranked' => (int) ($r['ranked'] ?? 1),
-                    'description' => (string) ($r['description'] ?? ''),
-                    'sort_order' => (int) ($r['sort_order'] ?? 100),
-                ], $rows);
-            }
-        } catch (Throwable) {
-        }
-        return array_map(static fn (array $a): array => [
-            'slug' => $a['slug'],
-            'label' => $a['label'],
-            'modality' => $a['modality'],
-            'ranked' => $a['ranked'] ? 1 : 0,
-            'description' => $a['description'],
-            'sort_order' => $a['sort_order'],
-        ], arena_registry());
     }
 }
 
@@ -662,14 +630,6 @@ if (!function_exists('fetch_arenas')) {
             'description' => $a['description'],
             'sort_order' => $a['sort_order'],
         ], arena_registry());
-    }
-}
-
-if (!function_exists('is_valid_arena')) {
-    function is_valid_arena(string $slug): bool
-    {
-        require_once __DIR__ . '/arena.php';
-        return arena_is_valid($slug);
     }
 }
 

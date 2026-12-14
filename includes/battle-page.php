@@ -226,54 +226,7 @@ if (!function_exists('arena_page_script')) {
      */
     function arena_page_script(): array
     {
-        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js?v=2'];
-    }
-}
-
-if (!function_exists('arena_skill_toolbar')) {
-    /**
-     * The one-main-page skill picker. A chip row lists every skill arena, and a
-     * JSON payload carries every arena's copy so the client can swap the
-     * composer in place without a reload. Every arena page renders the same
-     * toolbar, so any arena URL can act as home.
-     */
-    function arena_skill_toolbar(string $activeSlug): void
-    {
-        $short = [
-            'text' => 'Text', 'code' => 'Code', 'webdev' => 'WebDev',
-            'copilot' => 'Copilot', 'vision' => 'Vision', 'search' => 'Search',
-            'document' => 'Document', 'image' => 'Image', 'image-edit' => 'Image Edit',
-            'video' => 'Video', 'agents' => 'Agents',
-        ];
-        $copies = [];
-        foreach (array_column(arena_registry(), 'slug') as $slug) {
-            $copy = arena_copy($slug);
-            $copy['maxLen'] = prompt_limit_for_arena($slug);
-            $copies[$slug] = $copy;
-        }
-        $json = json_encode(
-            $copies,
-            JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
-        );
-
-        echo '<nav class="skill-chips" aria-label="Choose a skill">' . "\n";
-        foreach (arena_registry() as $arena) {
-            $slug = $arena['slug'];
-            $label = $short[$slug] ?? $arena['label'];
-            $active = $slug === $activeSlug;
-            printf(
-                "<button type=\"button\" class=\"skill-chip%s\" data-arena=\"%s\" aria-pressed=\"%s\">" .
-                "<svg aria-hidden=\"true\"><use href=\"assets/icons.svg#icon-%s\"></use></svg>" .
-                "<span>%s</span></button>\n",
-                $active ? ' is-active' : '',
-                arena_escape($slug),
-                $active ? 'true' : 'false',
-                arena_escape($arena['icon']),
-                arena_escape($label)
-            );
-        }
-        echo "</nav>\n";
-        echo '<script type="application/json" id="arena-copies">' . $json . "</script>\n";
+        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js'];
     }
 }
 

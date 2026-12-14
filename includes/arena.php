@@ -40,6 +40,8 @@ if (!function_exists('arena_registry')) {
              'description' => 'Generating video from text or from images.', 'icon' => 'swords', 'sort_order' => 70],
             ['slug' => 'agents', 'label' => 'Agent Arena', 'modality' => 'text', 'ranked' => true,
              'description' => 'Autonomous agents work a goal with tools, blind side-by-side.', 'icon' => 'sparkles', 'sort_order' => 80],
+            ['slug' => 'audio', 'label' => 'Audio Arena', 'modality' => 'audio', 'ranked' => true,
+             'description' => 'Compare responses to audio prompts.', 'icon' => 'music', 'sort_order' => 90],
         ];
     }
 }
@@ -96,10 +98,10 @@ if (!function_exists('arena_normalize')) {
 }
 
 if (!function_exists('arena_supports_media')) {
-    /** Vision / image-edit accept uploads; image / video produce media. */
+    /** Vision / image-edit / audio accept uploads; image / video produce media. */
     function arena_supports_media(string $slug): bool
     {
-        return in_array(arena_modality($slug), ['vision', 'image', 'video'], true);
+        return in_array(arena_modality($slug), ['vision', 'image', 'video', 'audio'], true);
     }
 }
 

@@ -916,3 +916,11 @@ html {
     .agent-dot, .agent-status-dot { animation: none; }
     .agent-setting-toggle, .agent-example { transition: none; }
 }
+
+/* Sidebar grouped sections (Tools / Arenas) */
+.sidebar-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 25px;
+}

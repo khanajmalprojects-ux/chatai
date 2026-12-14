@@ -62,7 +62,7 @@ arena_head(
 );
 arena_sidebar('leaderboard');
 ?>
-            <script type="application/ld+json"><?= json_encode($structuredData, JSON_UNESCAPED_SLASHES) ?></script>
+            <script type="application/ld+json" nonce="<?= csp_nonce() ?>"><?= json_encode($structuredData, JSON_UNESCAPED_SLASHES) ?></script>
             <main class="page-content leaderboard-page" id="main-content">
                 <div class="page-width">
                     <header class="page-hero">

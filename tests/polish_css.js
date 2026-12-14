@@ -62,7 +62,7 @@ check('the polish sheet exists and is not empty', () => {
 });
 
 check('shell.php links polish.css', () => {
-    assert(/<link rel="stylesheet" href="assets\/polish\.css">/.test(shell), 'no polish.css link tag');
+    assert(/arena_asset\('assets\/polish\.css'\)/.test(shell), 'no polish.css link tag');
 });
 
 check('polish.css is linked after style.css so it wins the cascade', () => {

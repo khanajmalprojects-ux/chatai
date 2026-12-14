@@ -184,7 +184,11 @@ if (!class_exists('CliSqlite')) {
             if (!is_resource($proc)) {
                 throw new RuntimeException('Could not start sqlite3.');
             }
-            fwrite($pipes[0], $sql . ";\nSELECT changes();\nSELECT last_insert_rowid();\n");
+            // Each run() is a fresh sqlite3 process, so the connection-level busy
+            // timeout set in db.php never carries across statements. Re-assert it
+            // here so a contended write waits up to 5s instead of failing
+            // immediately with "database is locked".
+            fwrite($pipes[0], "PRAGMA busy_timeout = 5000;\n" . $sql . ";\nSELECT changes();\nSELECT last_insert_rowid();\n");
             fclose($pipes[0]);
             $stdout = stream_get_contents($pipes[1]);
             $stderr = stream_get_contents($pipes[2]);
@@ -221,7 +225,7 @@ if (!class_exists('CliSqlite')) {
             if (!is_resource($proc)) {
                 throw new RuntimeException('Could not start sqlite3.');
             }
-            fwrite($pipes[0], rtrim($sql, ';') . ";\n");
+            fwrite($pipes[0], "PRAGMA busy_timeout = 5000;\n" . rtrim($sql, ';') . ";\n");
             fclose($pipes[0]);
             $stdout = stream_get_contents($pipes[1]);
             $stderr = stream_get_contents($pipes[2]);

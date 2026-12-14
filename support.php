@@ -31,7 +31,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                 <h2>Signed in</h2>
                 <p>Signed in as <strong><?= arena_escape($authUser['email']) ?></strong>. Your premium status follows this account on every device.</p>
                 <button class="button" id="auth-signout">Sign out</button>
-                <script>
+                <script nonce="<?= csp_nonce() ?>">
                     document.getElementById('auth-signout').addEventListener('click', function () {
                         fetch('api/auth.php', {
                             method: 'POST',
@@ -54,7 +54,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                     </div>
                 </form>
                 <p class="redeem-msg auth-msg" aria-live="polite"></p>
-                <script>
+                <script nonce="<?= csp_nonce() ?>">
                     (function () {
                         var form = document.getElementById('auth-form');
                         if (!form) return;
@@ -95,7 +95,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                 <button type="submit" class="button button-primary">Redeem</button>
             </form>
             <p class="redeem-msg" aria-live="polite"></p>
-            <script>
+            <script nonce="<?= csp_nonce() ?>">
                 (function () {
                     var form = document.getElementById('redeem-form');
                     if (!form) return;
@@ -153,7 +153,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                 <div id="razorpay-result" class="razorpay-result" hidden></div>
             </section>
             <script src="assets/razorpay.js"></script>
-            <script>
+            <script nonce="<?= csp_nonce() ?>">
                 window.__RAZORPAY_KEY_ID = <?= json_encode(env('RAZORPAY_KEY_ID')) ?>;
             </script>
         <?php endif; ?>

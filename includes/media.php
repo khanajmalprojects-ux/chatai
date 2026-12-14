@@ -35,6 +35,20 @@ if (!function_exists('media_allowed_mimes')) {
             'image/png' => 'png',
             'image/webp' => 'webp',
             'image/gif' => 'gif',
+            'application/pdf' => 'pdf',
+            'text/plain' => 'txt',
+            'text/markdown' => 'md',
+            'text/javascript' => 'js',
+            'application/javascript' => 'js',
+            'text/typescript' => 'ts',
+            'application/typescript' => 'ts',
+            'text/html' => 'html',
+            'application/x-python-code' => 'py',
+            'text/x-python' => 'py',
+            'audio/mpeg' => 'mp3',
+            'audio/wav' => 'wav',
+            'audio/x-wav' => 'wav',
+            'audio/mp3' => 'mp3',
         ];
     }
 }
@@ -43,6 +57,39 @@ if (!function_exists('media_upload_dir')) {
     function media_upload_dir(): string
     {
         return dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads';
+    }
+}
+
+if (!function_exists('media_sniff_mime')) {
+    /**
+     * Sniff the MIME of an upload from its bytes. Falls back to the extension
+     * when finfo and getimagesize both come back empty (which happens for
+     * text/* and application/pdf files that lack a header).
+     */
+    function media_sniff_mime(string $path): ?string
+    {
+        $finfo = @finfo_file(finfo_open(FILEINFO_MIME_TYPE), $path);
+        if (is_string($finfo) && $finfo !== '') {
+            return $finfo;
+        }
+        $info = @getimagesize($path);
+        if (is_array($info) && isset($info['mime'])) {
+            return $info['mime'];
+        }
+        $ext = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
+        $byExt = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'pdf' => 'application/pdf',
+            'txt' => 'text/plain',
+            'md' => 'text/markdown',
+            'mp3' => 'audio/mpeg',
+            'wav' => 'audio/wav',
+        ];
+        return $byExt[$ext] ?? null;
     }
 }
 
@@ -64,20 +111,35 @@ if (!function_exists('media_validate_upload')) {
         }
         $bytes = (int) (filesize($tmp) ?: 0);
         if ($bytes <= 0 || $bytes > MEDIA_MAX_BYTES()) {
-            return ['ok' => false, 'error' => 'Images must be under ' . (int) (MEDIA_MAX_BYTES() / 1024) . ' KB.'];
-        }
-        $info = @getimagesize($tmp);
-        if ($info === false || !isset($info['mime'])) {
-            return ['ok' => false, 'error' => 'That is not a readable image.'];
+            return ['ok' => false, 'error' => 'Files must be under ' . (int) (MEDIA_MAX_BYTES() / 1024) . ' KB.'];
         }
         $allowed = media_allowed_mimes();
-        if (!isset($allowed[$info['mime']])) {
-            return ['ok' => false, 'error' => 'JPEG, PNG, WebP or GIF only.'];
+        $mime = media_sniff_mime($tmp);
+        if ($mime === null || !isset($allowed[$mime])) {
+            return ['ok' => false, 'error' => 'JPEG, PNG, WebP, GIF, PDF, TXT or MD only.'];
         }
-        if (($info[0] ?? 0) <= 0 || ($info[1] ?? 0) <= 0 || ($info[0] ?? 0) > 8000 || ($info[1] ?? 0) > 8000) {
-            return ['ok' => false, 'error' => 'Image dimensions look invalid.'];
+        $skipImageChecks = in_array($mime, [
+                'application/pdf',
+                'text/plain',
+                'text/markdown',
+                'application/javascript',
+                'text/typescript',
+                'application/typescript',
+                'text/html',
+                'application/x-python-code',
+                'text/x-python',
+                'audio/mpeg',
+                'audio/wav',
+                'audio/x-wav',
+                'audio/mp3',
+            ], true);
+        if (!$skipImageChecks) {
+            $info = @getimagesize($tmp);
+            if ($info === false || ($info[0] ?? 0) <= 0 || ($info[1] ?? 0) <= 0 || ($info[0] ?? 0) > 8000 || ($info[1] ?? 0) > 8000) {
+                return ['ok' => false, 'error' => 'Image dimensions look invalid.'];
+            }
         }
-        return ['ok' => true, 'mime' => $info['mime'], 'ext' => $allowed[$info['mime']], 'bytes' => $bytes];
+        return ['ok' => true, 'mime' => $mime, 'ext' => $allowed[$mime], 'bytes' => $bytes];
     }
 }
 
