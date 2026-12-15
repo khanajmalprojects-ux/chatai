@@ -1167,6 +1167,74 @@ $t->check('router fights text', model_can_fight(['model_type' => 'router'], 'tex
 $t->same('copilot is an arena', 'copilot', arena_normalize('copilot'));
 
 /* ------------------------------------------------------------------ *
+ * Free-tier gate: fail-closed pricing
+ * ------------------------------------------------------------------ */
+
+$t->group('pricing: the free gate is fail-closed');
+
+// The gate decides whether the server may spend its own key on a model. It
+// must therefore treat "we do not know the price" as "we may not serve it".
+//
+// The bug this pins down: PHP casts NULL to 0.0, so the natural
+// `(float) ($row['input_price_per_1M'] ?? 0) > 0` form reads an unknown
+// price as free. That let unpriced models into the free pool and the server
+// paid for them out of the operator's pocket.
+
+$t->check('an explicit zero price is free', !model_has_cost([
+    'input_price_per_1M' => 0,
+    'output_price_per_1M' => 0,
+]));
+$t->check('an explicit zero price as a string is free', !model_has_cost([
+    'input_price_per_1M' => '0',
+    'output_price_per_1M' => '0',
+]));
+$t->check('a positive input price is not free', model_has_cost([
+    'input_price_per_1M' => 0.15,
+    'output_price_per_1M' => 0,
+]));
+$t->check('a positive output price is not free', model_has_cost([
+    'input_price_per_1M' => 0,
+    'output_price_per_1M' => 0.6,
+]));
+$t->check('a NULL input price is unknown, not free', model_has_cost([
+    'input_price_per_1M' => null,
+    'output_price_per_1M' => 0,
+]));
+$t->check('a NULL output price is unknown, not free', model_has_cost([
+    'input_price_per_1M' => 0,
+    'output_price_per_1M' => null,
+]));
+$t->check('both prices NULL is unknown, not free', model_has_cost([
+    'input_price_per_1M' => null,
+    'output_price_per_1M' => null,
+]));
+$t->check('a missing input price is unknown, not free', model_has_cost([
+    'output_price_per_1M' => 0,
+]));
+$t->check('a missing output price is unknown, not free', model_has_cost([
+    'input_price_per_1M' => 0,
+]));
+$t->check('no price columns at all is unknown, not free', model_has_cost([]));
+
+// The gate is only as good as the data behind it. Every model row must carry
+// an explicit price, so "unknown" is always a deliberate state rather than a
+// row that was simply never filled in.
+$unpriced = db_all(
+    'SELECT id, name FROM models
+      WHERE input_price_per_1M IS NULL OR output_price_per_1M IS NULL'
+);
+$t->same('every model row carries an explicit price', [], $unpriced);
+
+// And the gate must actually keep paid models out of the served pool.
+$readyPool = fetch_ready_models();
+$t->check('the ready pool is non-empty', count($readyPool) >= 2, 'got ' . count($readyPool));
+$t->check('no priced model is in the ready pool', array_reduce(
+    $readyPool,
+    static fn (bool $carry, array $m): bool => $carry && !model_has_cost($m),
+    true
+));
+
+/* ------------------------------------------------------------------ *
  * Agent Arena (Phase 3B)
  * ------------------------------------------------------------------ */
 
@@ -1210,6 +1278,30 @@ $t->check('calculator refuses division by zero', !$calcDiv['ok']);
 $t->check('unknown tool executes to a clean failure', !tool_execute('nope', [])['ok']);
 $now = tool_execute('current_datetime', []);
 $t->check('datetime tool returns a timestamp', $now['ok'] && $now['output'] !== '');
+
+// web_search used to read websearch_query()'s return value as a flat list of
+// results, but that function returns ['provider' => ..., 'results' => [...]].
+// The tool therefore always saw an empty list and every web_search call
+// failed with "No search results returned." The fake fetch keeps this offline.
+$webSearch = tool_execute('web_search', ['query' => 'php'], [
+    'websearch_fetch' => static function (string $url): array {
+        return ['status' => 200, 'body' => json_encode([
+            'AbstractText' => 'PHP is a scripting language.',
+            'AbstractURL' => 'https://example.com/php',
+            'AbstractSource' => 'PHP',
+            'Results' => [],
+        ])];
+    },
+]);
+$t->check('web_search returns results', $webSearch['ok'], (string) ($webSearch['error'] ?? ''));
+$t->check('web_search output carries the result title', str_contains($webSearch['output'], 'PHP'));
+$t->check('web_search output carries the result url', str_contains($webSearch['output'], 'example.com/php'));
+$webSearchEmpty = tool_execute('web_search', ['query' => 'php'], [
+    'websearch_fetch' => static function (string $url): array {
+        return ['status' => 200, 'body' => json_encode(['Abstract' => '', 'Results' => []])];
+    },
+]);
+$t->check('web_search reports an empty result set', !$webSearchEmpty['ok']);
 
 // Run the full blind battle runner with the seeded local demo agents; the whole
 // pipeline (start_battle -> agent_run -> append turn -> steps) must not fatal and
@@ -1524,9 +1616,6 @@ foreach ($noAds as $file => $get) {
     $html = render_page($root, $file, $get);
     $t->notContains($file . ' is a real page', 'RENDER-ERROR', $html);
     $t->notContains($file . ' loads no ad tag', $AD_DOMAIN, $html);
-    // The 5gvci loader specifically. A bare 'tag.min.js' check would now also
-    // match the nap5k loader, which loads everywhere by owner choice - see
-    // the nap5k group below.
     $t->notContains($file . ' loads no 5gvci loader', '5gvci.com/act/files/tag.min.js', $html);
 }
 
@@ -1563,25 +1652,71 @@ putenv('CHATAIOPS_AD_ZONE=0');
 $t->same('ads can be switched off entirely', '', arena_ad_tag());
 putenv('CHATAIOPS_AD_ZONE');
 
-// The second tag (nap5k) loads on every page by explicit owner choice -
-// including the battle and admin pages the first tag is excluded from. Both
-// page lists are asserted because "everywhere" silently shrinking to
-// "reference pages" would be lost revenue with no error anywhere.
-$NAP_TAG = '<script nonce="' . CSP_NONCE . '">(function(s){s.dataset.zone=\'11928669\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>';
+// The second ad tag used to load on EVERY page, including battle and admin
+// pages. That broke the product's core invariant: a third-party script in
+// <head> can hook fetch/XMLHttpRequest and read the model response text that
+// blind Battle mode keeps off the client until after the vote. Phase 0 removed
+// it, so the assertions below are negative on every page - reference pages
+// included.
+//
+// The check is on the DOMAIN, not the bare word. A comment explaining why the
+// tag was removed is documentation, not an executable leak, and asserting on
+// the word would force that explanation out of the source.
 foreach (array_merge($noAds, $withAds) as $file => $get) {
     $html = render_page($root, $file, $get);
-    $t->contains($file . ' carries the nap5k tag', 'nap5k.com/tag.min.js', $html);
-    $t->contains($file . ' carries the exact nap5k tag', $NAP_TAG, $html);
+    $t->notContains($file . ' carries no second ad tag', 'nap5k.com', $html);
 }
 
-// Same untrusted-input rules as the first tag: the zone lands in markup, so
-// anything outside [A-Za-z0-9_-] emits nothing, and '' or '0' disables.
-putenv('CHATAIOPS_AD_ZONE_2=not a valid zone<script>');
-$t->same('a bad nap5k zone emits nothing', '', arena_ad_tag_nap5k());
-putenv('CHATAIOPS_AD_ZONE_2=0');
-$t->same('nap5k can be switched off entirely', '', arena_ad_tag_nap5k());
-putenv('CHATAIOPS_AD_ZONE_2');
-$t->contains('the default nap5k tag carries the supplied zone', "dataset.zone='11928669'", arena_ad_tag_nap5k());
+// The helper itself is gone, not merely unused. A leftover function is a
+// one-line change away from being wired back onto every page.
+$t->check('the second ad tag helper no longer exists', !function_exists('arena_ad_tag_nap5k'));
+$shellSrc = (string) @file_get_contents($root . '/includes/shell.php');
+$t->notContains('the shell source loads no second ad tag', 'nap5k.com', $shellSrc);
+$t->notContains('the CSP allows no second ad script source', 'https://nap5k.com', $shellSrc);
+$t->notContains('the CSP allows no second ad frame source', 'https://nap5k.com', $shellSrc);
+
+// Every static HTML file in the repo, not just the PHP-rendered pages. A
+// hand-written 404 is a real served document: it can appear on any URL, and
+// an unconditional third-party script in it is exactly the leak Phase 0
+// exists to close. This walks the tree so a new static page cannot quietly
+// reintroduce one.
+$staticHtml = [];
+$htmlIterator = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)
+);
+foreach ($htmlIterator as $entry) {
+    if (!$entry instanceof SplFileInfo || !$entry->isFile()) {
+        continue;
+    }
+    $path = $entry->getPathname();
+    $rel = str_replace('\\', '/', substr($path, strlen($root) + 1));
+    if (strtolower($entry->getExtension()) !== 'html') {
+        continue;
+    }
+    // The archived Next.js copy is not served by this app; it is checked
+    // separately below because it is a different deployment target.
+    if (str_starts_with($rel, 'frontend/')) {
+        continue;
+    }
+    $staticHtml[$rel] = (string) @file_get_contents($path);
+}
+$t->check('the repo has static html files to check', $staticHtml !== []);
+foreach ($staticHtml as $rel => $html) {
+    $t->notContains($rel . ' loads no second ad tag', 'nap5k.com', $html);
+    $t->notContains($rel . ' loads no ad loader', '5gvci.com/act/files/tag.min.js', $html);
+}
+
+// The archived Next.js frontend is tracked in git and carries its own ad
+// manager. It is not the deployed app, but a stale copy of the every-page tag
+// in the repository is one `vercel deploy` away from being live again.
+$frontendAd = (string) @file_get_contents($root . '/frontend/components/AdManager.tsx');
+$t->notContains('the archived frontend loads no second ad tag', 'nap5k.com', $frontendAd);
+$t->notContains('the archived frontend has no second ad zone', 'NEXT_PUBLIC_AD_ZONE_2', $frontendAd);
+
+// The consent gate still works for the one tag that remains: it is deferred
+// behind the visitor's choice, and the template is inert until accepted.
+$t->contains('the ad tag is still deferred behind consent', 'id="ad-templates"', $shellSrc);
+$t->contains('the consent gate still exposes the injector', '__arenaAdsInject', $shellSrc);
 
 // ------------------------------------------------------- router hardening
 // The stock `php -S` ignores .htaccess, so router.php re-enforces the same
@@ -1767,6 +1902,81 @@ $t->check('memory is non-empty for a built project', $mem !== '');
 $t->check('memory lists a file inventory', str_contains($mem, 'Current project files'));
 $t->check('memory embeds a validation report', str_contains($mem, 'Validation:'));
 $t->check('empty project memory is honest', sandbox_project_summary('no-such-session', 'a') === 'The project is empty.');
+
+/* ------------------------------------------------------------------ *
+ * Sandbox votes and reveal gating
+ * ------------------------------------------------------------------ */
+
+$t->group('sandbox: votes persist and gate the reveal');
+
+// The reveal gate is the sandbox's blind-integrity rule: model identities
+// must not be returned until a vote has been recorded server-side. Before
+// Phase 0 the endpoint returned them for any valid session id and the vote
+// existed only as a browser flag, so anyone could de-anonymise a build
+// without voting at all.
+
+$voteSession = sandbox_new_session('build a vote test page');
+$t->check('a new sandbox session id is 16 hex chars', preg_match('/^[0-9a-f]{16}$/', $voteSession) === 1);
+sandbox_write($voteSession, 'a', 'index.html', '<p>a</p>');
+sandbox_write($voteSession, 'b', 'index.html', '<p>b</p>');
+
+$noVote = db_row('SELECT id FROM sandbox_votes WHERE session_id = :id', [':id' => $voteSession]);
+$t->same('a fresh session has no vote row', null, $noVote);
+
+// The gate itself: reveal is refused while no vote row exists. This is the
+// exact query api/sandbox.php runs before naming the models.
+$gateVote = db_row('SELECT id FROM sandbox_votes WHERE session_id = :id LIMIT 1', [':id' => $voteSession]);
+$t->check('reveal is blocked before a vote', $gateVote === null);
+
+// Record the vote the way the endpoint does.
+db_exec(
+    'INSERT INTO sandbox_votes (session_id, winner) VALUES (:id, :w)',
+    [':id' => $voteSession, ':w' => 'a']
+);
+$voteRow = db_row('SELECT winner FROM sandbox_votes WHERE session_id = :id', [':id' => $voteSession]);
+$t->same('the vote is persisted server-side', 'a', $voteRow['winner'] ?? null);
+
+$gateVoteAfter = db_row('SELECT id FROM sandbox_votes WHERE session_id = :id LIMIT 1', [':id' => $voteSession]);
+$t->check('reveal is allowed after a vote', $gateVoteAfter !== null);
+
+// One vote per session: the UNIQUE constraint is the server-side guarantee
+// that a second vote cannot replace the first.
+$secondVoteRejected = false;
+try {
+    db_exec(
+        'INSERT INTO sandbox_votes (session_id, winner) VALUES (:id, :w)',
+        [':id' => $voteSession, ':w' => 'b']
+    );
+} catch (Throwable $e) {
+    $secondVoteRejected = true;
+}
+$t->check('a second vote on the same session is rejected', $secondVoteRejected);
+$voteRowAfter = db_row('SELECT winner FROM sandbox_votes WHERE session_id = :id', [':id' => $voteSession]);
+$t->same('the original vote survives the rejected second vote', 'a', $voteRowAfter['winner'] ?? null);
+
+// An invalid winner cannot be stored.
+$badWinnerRejected = false;
+try {
+    db_exec(
+        'INSERT INTO sandbox_votes (session_id, winner) VALUES (:id, :w)',
+        [':id' => '0123456789abcdef', ':w' => 'everybody']
+    );
+} catch (Throwable $e) {
+    $badWinnerRejected = true;
+}
+$t->check('an invalid winner value is rejected', $badWinnerRejected);
+
+// The endpoint source must enforce all three properties. These are source
+// assertions because the endpoint exits via json_response(), so it cannot be
+// driven in-process the way the helpers above can.
+$sandboxApiSrc = (string) @file_get_contents($root . '/api/sandbox.php');
+$t->contains('the sandbox endpoint persists votes', 'INSERT INTO sandbox_votes', $sandboxApiSrc);
+$t->contains('the sandbox reveal checks for a vote row', 'FROM sandbox_votes WHERE session_id', $sandboxApiSrc);
+$t->contains('the sandbox reveal refuses without a vote', 'Vote required before reveal', $sandboxApiSrc);
+$t->contains('the sandbox build is rate limited', "rate_limit('sandbox_build_'", $sandboxApiSrc);
+$t->contains('the sandbox vote is rate limited', "rate_limit('sandbox_vote_'", $sandboxApiSrc);
+$t->contains('the sandbox reveal is rate limited', "rate_limit('sandbox_reveal_'", $sandboxApiSrc);
+$t->contains('the sandbox vote rejects a second vote', 'already been voted on', $sandboxApiSrc);
 
 /* ------------------------------------------------------------------ *
  * Persistent chat threads (workspace)
