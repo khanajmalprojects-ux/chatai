@@ -8,9 +8,9 @@
  * includes/battle-page.php. This file owns the URL, the page title, and the
  * sidebar highlight.
  *
- * Ad posture: this is a model-response page, so it renders ONLY the nap5k ad
- * tag (arena_head's unconditional tag) and never the 5gvci zone tag - the same
- * invariant as every other battle page. Do not add $ads=true here.
+ * Ad posture: this is a model-response page, so it renders no third-party ad
+ * script at all - the same invariant as every other battle page. Do not add
+ * $ads=true here.
  */
 require_once __DIR__ . '/includes/shell.php';
 require_once __DIR__ . '/includes/battle-page.php';

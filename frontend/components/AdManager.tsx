@@ -4,7 +4,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const ZONE_1 = process.env.NEXT_PUBLIC_AD_ZONE ?? "11916272"; // 5gvci, reference pages only
-const ZONE_2 = process.env.NEXT_PUBLIC_AD_ZONE_2 ?? "11928669"; // nap5k, every page
+// The second ad tag that loaded on every page was removed in Phase 0: a
+// third-party script in <head> can hook fetch/XHR and read model response
+// text, breaking blind Battle integrity. Do not re-add an every-page tag.
 
 const KEY = "arena-consent";
 
@@ -31,12 +33,6 @@ function injectAdScripts(includeTag1: boolean) {
     s.src = `https://5gvci.com/act/files/tag.min.js?z=${ZONE_1}`;
     s.setAttribute("data-cfasync", "false");
     s.async = true;
-    head.appendChild(s);
-  }
-
-  if (ZONE_2 && ZONE_2 !== "0") {
-    const s = document.createElement("script");
-    s.textContent = `(function(s){s.dataset.zone='${ZONE_2}',s.src='https://nap5k.com/tag.min.js'})([document.documentElement,document.body].filter(Boolean).pop().appendChild(document.createElement('script')))`;
     head.appendChild(s);
   }
 }

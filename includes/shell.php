@@ -57,13 +57,13 @@ if (!function_exists('csp_header')) {
         }
         $n = CSP_NONCE;
         $policy = "default-src 'self'; "
-            . "script-src 'self' 'nonce-$n' https://5gvci.com https://nap5k.com https://checkout.razorpay.com; "
+            . "script-src 'self' 'nonce-$n' https://5gvci.com https://checkout.razorpay.com; "
             . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; "
             . "font-src 'self' https://fonts.gstatic.com; "
             . "img-src 'self' data: blob: https:; "
             . "connect-src 'self' https: wss:; "
             . "media-src 'self' blob: https:; "
-            . "frame-src https://checkout.razorpay.com https://5gvci.com https://nap5k.com; "
+            . "frame-src https://checkout.razorpay.com https://5gvci.com; "
             . "frame-ancestors 'none'; "
             . "object-src 'none'; "
             . "base-uri 'self'; "
@@ -124,65 +124,30 @@ if (!function_exists('arena_ad_tag')) {
     }
 }
 
-if (!function_exists('arena_ad_tag_nap5k')) {
+if (!function_exists('arena_ad_deferred')) {
     /**
-     * The second third-party ad tag (nap5k, zone 11928669).
+     * Emit the third-party ad tag deferred behind the consent gate.
      *
-     * Unlike arena_ad_tag(), this one is emitted on EVERY page, including
-     * battle and admin pages - that is the site owner's explicit choice
-     * (both tags running, new tag everywhere). It is recorded here because
-     * it changes a security property the rest of the codebase was built
-     * around: a script in <head> can hook fetch/XMLHttpRequest and read
-     * model response text, so blind Battle mode no longer keeps model
-     * identity off the client while this tag loads. The 5gvci tag above
-     * stays reference-pages-only; this one does not.
-     *
-     * The snippet is emitted verbatim as supplied, with only the zone
-     * substituted. The zone gets the same validation as the first tag:
-     * anything outside [A-Za-z0-9_-] emits nothing, and '' or '0' disables.
-     */
-    function arena_ad_tag_nap5k(): string
-    {
-        require_once __DIR__ . '/env.php';
-        $zone = env('CHATAIOPS_AD_ZONE_2', '11928669');
-        if ($zone === '' || $zone === '0') {
-            return '';
-        }
-        if (preg_match('/[^A-Za-z0-9_-]/', $zone) === 1) {
-            return '';
-        }
-        // The exact tag supplied for this deployment, zone substituted:
-        //   <script>(function(s){s.dataset.zone='11928669',
-        //   s.src='https://nap5k.com/tag.min.js'})
-        //   ([document.documentElement, document.body].filter(Boolean)
-        //   .pop().appendChild(document.createElement('script')))</script>
-        return sprintf(
-            '    <script nonce="%s">(function(s){s.dataset.zone=\'%s\',s.src=\'https://nap5k.com/tag.min.js\'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(\'script\')))</script>' . "\n",
-            csp_nonce(),
-            arena_escape($zone)
-        );
-    }
-
-    /**
-     * Emit the third-party ad tags deferred behind the consent gate.
-     *
-     * The raw tag strings are placed inside an inert <template>, so the page
-     * still contains them verbatim (the suite pins their presence and the ads
+     * The raw tag string is placed inside an inert <template>, so the page
+     * still contains it verbatim (the suite pins its presence and the ads
      * the owner chose) but nothing is fetched or run until the visitor
      * consents. A tiny guard injects the template's scripts when consent is
      * already stored as "accept", and exposes window.__arenaAdsInject for the
      * consent dialog's Accept button (assets/app.js) to call on accept.
+     *
+     * Only the 5gvci tag is deferred here, and only on pages that opt in
+     * ($ads). The second ad tag that previously loaded on every page was
+     * removed in Phase 0: a third-party script in <head> can hook fetch/XHR
+     * and read model response text, breaking blind Battle integrity.
      */
     function arena_ad_deferred(bool $ads): string
     {
         $gvci = $ads ? arena_ad_tag() : '';
-        $nap = arena_ad_tag_nap5k();
-        if ($gvci === '' && $nap === '') {
+        if ($gvci === '') {
             return '';
         }
         return '<template id="ad-templates">' . "\n"
             . $gvci
-            . $nap
             . '</template>' . "\n"
             . '<script nonce="' . csp_nonce() . '">'
             . '(function(){'
@@ -215,8 +180,8 @@ if (!function_exists('arena_head')) {
      *                           data-arena so the client can send it with the
      *                           battle request and render arena-specific UI
      *                           without a second round-trip.
-     * @param bool        $ads Opt in to the third-party ad tag. See
-     *                           arena_ad_tag(): never set this on a page that
+     * @param bool        $ads Opt in to third-party ads. See
+     *                           arena_ad_deferred(): never set this on a page that
      *                           renders a model response.
      */
     function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false): void
@@ -570,10 +535,11 @@ if (!function_exists('arena_foot')) {
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
     <?php
-    // Consent banner for third-party advertising & analytics. The nap5k ad tag
-    // loads on every page, so the banner is a lightweight, privacy-respecting
-    // gate: we record the choice in localStorage and only then allow the ad
-    // scripts to run. It is rendered on every page by the shared shell.
+    // Consent banner for third-party advertising & analytics. The ad tag is
+    // deferred behind this gate on the pages that opt in, so the banner is a
+    // lightweight, privacy-respecting choice: we record it in localStorage and
+    // only then allow the ad scripts to run. It is rendered on every page by
+    // the shared shell.
     $banner = '<dialog class="consent-dialog" id="consent-dialog" aria-labelledby="consent-title">'
         . '<div class="consent-shell">'
         . '<h2 id="consent-title">Your privacy</h2>'

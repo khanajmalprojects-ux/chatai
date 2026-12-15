@@ -472,7 +472,7 @@
     // load async from <head>, so we strip any that have already been injected
     // and set a flag future loads can check.
     const disableThirdPartyScripts = () => {
-        document.querySelectorAll('script[src*="5gvci.com"], script[src*="nap5k.com"]').forEach((s) => s.remove());
+        document.querySelectorAll('script[src*="5gvci.com"]').forEach((s) => s.remove());
         document.documentElement.dataset.consent = 'decline';
     };
 
