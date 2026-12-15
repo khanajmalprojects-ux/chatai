@@ -335,6 +335,11 @@ if (!function_exists('fetch_ready_models')) {
             if (!model_has_key($row)) {
                 continue;
             }
+            // Free models only: skip any row that charges per token.
+            // Platform is open-source/free — paid providers are never served.
+            if (model_has_cost($row)) {
+                continue;
+            }
             if ($arena !== null && !model_can_fight($row, $arena)) {
                 continue;
             }
@@ -349,6 +354,18 @@ if (!function_exists('fetch_ready_models')) {
             $models[] = $row;
         }
         return $models;
+    }
+}
+
+if (!function_exists('model_has_cost')) {
+    /**
+     * True when the model row charges per token (either input or output
+     * price is > 0). Used by the free-only gate in fetch_ready_models().
+     */
+    function model_has_cost(array $model): bool
+    {
+        return (float) ($model['input_price_per_1M'] ?? 0) > 0
+            || (float) ($model['output_price_per_1M'] ?? 0) > 0;
     }
 }
 

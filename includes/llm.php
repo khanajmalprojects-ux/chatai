@@ -1054,8 +1054,38 @@ if (!function_exists('llm_build_handle')) {
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_ENCODING       => '',
         ]);
+        llm_apply_ca_bundle($ch);
 
         return $ch;
+    }
+}
+
+if (!function_exists('llm_apply_ca_bundle')) {
+    /**
+     * Point cURL at a usable CA trust store.
+     *
+     * PHP's openssl.cafile / curl.cainfo are unset on this host, so every
+     * https call to a live provider fails cert verification ("Network error").
+     * CURLSSLOPT_NATIVE_CA makes libcurl use the OS trust store, which is
+     * correct on Linux and Windows alike. Older libcurl falls back to the
+     * usual CA bundle paths.
+     */
+    function llm_apply_ca_bundle(\CurlHandle $ch): void
+    {
+        if (defined('CURLSSLOPT_NATIVE_CA')) {
+            curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+            return;
+        }
+        foreach ([
+            '/etc/ssl/certs/ca-certificates.crt',
+            '/etc/pki/tls/certs/ca-bundle.crt',
+            '/etc/ssl/cert.pem',
+        ] as $bundle) {
+            if (is_readable($bundle)) {
+                curl_setopt($ch, CURLOPT_CAINFO, $bundle);
+                return;
+            }
+        }
     }
 }
 
@@ -1141,6 +1171,7 @@ if (!function_exists('llm_build_handle_stream')) {
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_ENCODING       => '',
         ]);
+        llm_apply_ca_bundle($ch);
         return $ch;
     }
 }
