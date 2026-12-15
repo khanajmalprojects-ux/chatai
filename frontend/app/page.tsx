@@ -19,12 +19,23 @@ const SUGGESTIONS = [
   "What are three good habits for learning faster?",
 ];
 
+const ARENA_TABS = [
+  { slug: "text", label: "Text" },
+  { slug: "code", label: "Code" },
+  { slug: "webdev", label: "WebDev" },
+  { slug: "vision", label: "Vision" },
+  { slug: "search", label: "Search" },
+  { slug: "image", label: "Image" },
+];
+
 const WINNER_LABEL: Record<string, string> = {
-  a: "Model A",
-  b: "Model B",
+  a: "A is better",
+  b: "B is better",
   tie: "Tie",
   both_bad: "Both bad",
 };
+
+import Link from "next/link";
 
 export default function BattlePage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -55,7 +66,6 @@ export default function BattlePage() {
     return () => abortRef.current?.abort();
   }, []);
 
-  // Keyboard shortcuts: "/" focuses the prompt, "n" starts a new battle.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -192,108 +202,126 @@ export default function BattlePage() {
 
   const busy = status === "loading";
   const showSuggest = status === "idle" && !battle && !prompt;
+  const arenaTabs = ARENA_TABS.filter(
+    (t) => !config?.arenas || config.arenas.some((a) => a.slug === t.slug) || true
+  );
 
   return (
-    <div>
-      <div className="hero">
-        <h1>Battle AI models</h1>
-        <p className="lead">
-          Two anonymous models answer the same prompt. Compare blind, vote for the
-          better answer — and move the Elo leaderboard.
+    <div className="lm-container">
+      {/* Hero */}
+      <div className="lm-hero">
+        <h1 className="lm-hero-title">Make anything happen</h1>
+        <p className="lm-hero-sub">
+          Explore the best AI models, build anything from a landing page to a game,
+          and vote for what you think is best.
         </p>
+        <div className="lm-hero-cards">
+          <Link href="/webdev" className="lm-hero-card">
+            <span className="lm-hero-card-icon">🌐</span>
+            <span>Create a landing page</span>
+          </Link>
+          <Link href="/sandbox" className="lm-hero-card">
+            <span className="lm-hero-card-icon">🎮</span>
+            <span>Make a game</span>
+          </Link>
+          <Link href="/image" className="lm-hero-card">
+            <span className="lm-hero-card-icon">🎨</span>
+            <span>Build a 3D scene</span>
+          </Link>
+        </div>
       </div>
 
-      <div className="card lift" role="region" aria-label="Battle composer">
-        <div className="grid" style={{ gridTemplateColumns: "1fr 220px" }}>
-          <div>
-            <label className="field" htmlFor="prompt">Prompt</label>
-            <textarea
-              id="prompt"
-              className="textarea"
-              placeholder="Ask the models anything…"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  startBattle();
-                }
-              }}
-              disabled={busy}
-            />
-            <div className="mt" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy || files.length >= 4}
-              >
-                Attach file
-              </button>
-              {files.map((f) => (
-                <span key={f.id} className="pill">
-                  {f.name}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${f.name}`}
-                    onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                    style={{ background: "none", border: "none", cursor: "pointer", padding: "0 0 0 6px" }}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=""
-                multiple
-                hidden
-                onChange={onPick}
-              />
-            </div>
-          </div>
-          <div>
-            <label className="field" htmlFor="arena">Arena</label>
-            <select
-              id="arena"
-              className="select"
-              value={arena}
-              onChange={(e) => setArena(e.target.value)}
-              disabled={busy}
-            >
-              {(config?.arenas ?? []).map((a) => (
-                <option key={a.slug} value={a.slug}>{a.label}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {showSuggest && (
-          <div className="suggest">
-            <span className="small muted" style={{ alignSelf: "center" }}>Try:</span>
-            {SUGGESTIONS.map((s) => (
-              <button key={s} className="pill" onClick={() => startBattle(s)}>
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="mt" style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <button className="btn btn-grad btn-glow" onClick={() => startBattle()} disabled={busy}>
-            {busy ? "Battle in progress…" : "Start battle"}
+      {/* Arena tab bar */}
+      <nav className="lm-arena-tabs" aria-label="Arena selection">
+        {arenaTabs.map((t) => (
+          <button
+            key={t.slug}
+            type="button"
+            className={`lm-arena-tab ${arena === t.slug ? "active" : ""}`}
+            onClick={() => setArena(t.slug)}
+            disabled={busy}
+          >
+            {t.label}
           </button>
-          <span className="small muted">⏎ Enter</span>
+        ))}
+      </nav>
+
+      {/* Composer */}
+      <div className="lm-composer">
+        <textarea
+          id="prompt"
+          className="lm-prompt"
+          placeholder="Enter your prompt"
+          rows={4}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              startBattle();
+            }
+          }}
+          disabled={busy}
+        />
+        <div className="lm-composer-footer">
+          <div className="lm-composer-actions">
+            <button
+              type="button"
+              className="lm-attach"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy || files.length >= 4}
+            >
+              📎
+            </button>
+            {files.map((f) => (
+              <span key={f.id} className="lm-file-chip">
+                {f.name}
+                <button
+                  type="button"
+                  aria-label={`Remove ${f.name}`}
+                  onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={onPick}
+            />
+          </div>
+          <button
+            type="button"
+            className="lm-send"
+            onClick={() => startBattle()}
+            disabled={busy}
+          >
+            {busy ? "…" : "Send"}
+          </button>
         </div>
       </div>
 
-      {error && <div className="error-banner mt" role="alert" aria-live="polite">{error}</div>}
+      {/* Suggested prompts */}
+      {showSuggest && (
+        <div className="lm-suggestions">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} type="button" className="lm-suggestion" onClick={() => startBattle(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
 
+      {error && <div className="lm-error" role="alert" aria-live="polite">{error}</div>}
+
+      {/* Battle grid */}
       {(busy || battle) && (
-        <div className="battle-grid mt">
+        <div className="lm-battle-grid">
           <BattleColumn
-            title="Model A"
+            label="A"
             content={tokenA}
             streaming={busy}
             showCopy={!busy}
@@ -301,7 +329,7 @@ export default function BattlePage() {
             revealed={revealInfo?.model_a}
           />
           <BattleColumn
-            title="Model B"
+            label="B"
             content={tokenB}
             streaming={busy}
             showCopy={!busy}
@@ -311,45 +339,44 @@ export default function BattlePage() {
         </div>
       )}
 
+      {/* Vote bar */}
       {status === "done" && battle && (
-        <div className="card mt" role="region" aria-label="Vote for better answer">
-          <h3 style={{ marginBottom: 12 }}>Who gave the better answer?</h3>
-          <div className="vote-row">
-            {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
-              <button
-                key={winner}
-                className={`vote-btn ${winner === "a" ? "accent" : ""}`}
-                onClick={() => submitVote(winner)}
-                disabled={!!pendingVote}
-              >
-                <span style={{ fontSize: 16 }}>
-                  {winner === "a" ? "🏆" : winner === "b" ? "🏆" : winner === "tie" ? "⚖️" : "❌"}
-                </span>
-                {WINNER_LABEL[winner]}
-              </button>
-            ))}
-          </div>
-          {pendingVote && (
-            <div className="muted small mt" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "center" }}>
-              <span className="spinner" /> Recording vote…
-            </div>
-          )}
+        <div className="lm-vote-bar">
+          {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
+            <button
+              key={winner}
+              type="button"
+              className="lm-vote-btn"
+              onClick={() => submitVote(winner)}
+              disabled={!!pendingVote}
+            >
+              {WINNER_LABEL[winner]}
+            </button>
+          ))}
+          {pendingVote && <span className="lm-vote-status">Recording…</span>}
         </div>
       )}
 
+      {/* Reveal */}
       {status === "revealed" && revealInfo && (
-        <div className="card mt" style={{ animation: "fadeIn 0.35s var(--ease)" }} role="region" aria-label="Battle result reveal">
-          <h3>Reveal</h3>
-          <div className="grid grid-2">
-            <RevealCard side={revealInfo.model_a} won={revealInfo.winner === "a"} />
-            <RevealCard side={revealInfo.model_b} won={revealInfo.winner === "b"} />
+        <div className="lm-reveal">
+          <div className="lm-reveal-card">
+            <span className="lm-reveal-label">Model A</span>
+            <strong>{revealInfo.model_a?.name}</strong>
+            <span className="lm-reveal-provider">{revealInfo.model_a?.provider}</span>
+            {revealInfo.winner === "a" && <span className="lm-winner-tag">Winner</span>}
           </div>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 16 }}>
-            <button className="btn" onClick={nextBattle}>Next battle</button>
-            <span className="small muted">
-              Winner: {WINNER_LABEL[revealInfo.winner ?? ""] ?? revealInfo.winner}
-            </span>
-            <span className="small muted">Press <kbd>n</kbd> for next battle</span>
+          <div className="lm-reveal-card">
+            <span className="lm-reveal-label">Model B</span>
+            <strong>{revealInfo.model_b?.name}</strong>
+            <span className="lm-reveal-provider">{revealInfo.model_b?.provider}</span>
+            {revealInfo.winner === "b" && <span className="lm-winner-tag">Winner</span>}
+          </div>
+          <div className="lm-reveal-actions">
+            <button className="lm-next-btn" onClick={nextBattle}>
+              New battle
+            </button>
+            <span className="lm-hint">Press <kbd>n</kbd> for next battle</span>
           </div>
         </div>
       )}
@@ -358,14 +385,14 @@ export default function BattlePage() {
 }
 
 function BattleColumn({
-  title,
+  label,
   content,
   streaming,
   showCopy,
   winner,
   revealed,
 }: {
-  title: string;
+  label: string;
   content: string;
   streaming: boolean;
   showCopy: boolean;
@@ -373,44 +400,28 @@ function BattleColumn({
   revealed?: { name?: string; provider?: string } | null;
 }) {
   return (
-    <div className={`card battle-col ${winner ? "winner" : ""}`}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span className="anon">{revealed?.name ?? title}</span>
-          {winner && <span className="pill accent">🏆 Winner</span>}
-        </div>
-        {showCopy && content && <CopyButton text={content} label={`${title} response`} />}
+    <div className={`lm-col ${winner ? "lm-col-winner" : ""}`}>
+      <div className="lm-col-header">
+        <span className="lm-col-label">
+          {revealed?.name ?? label}
+        </span>
+        {winner && <span className="lm-winner-tag">Winner</span>}
+        {showCopy && content && <CopyButton text={content} label={`${label} response`} />}
       </div>
-      {revealed?.provider && <div className="small muted">{revealed.provider}</div>}
-      <div className="response">
+      <div className="lm-col-body">
         {content || (
           streaming ? (
-            <span className="skeleton" style={{ display: "block", height: 14, width: "90%" }} aria-hidden="true" />
+            <div className="lm-skeleton" aria-hidden="true" />
           ) : (
-            <span className="muted" aria-live="polite">Awaiting response…</span>
+            <span className="lm-muted">Awaiting response…</span>
           )
         )}
       </div>
-      {streaming && <div className="small muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>streaming <span className="caret" /></div>}
-    </div>
-  );
-}
-
-function RevealCard({
-  side,
-  won,
-}: {
-  side: { name: string; provider: string; license?: string | null };
-  won: boolean;
-}) {
-  return (
-    <div className="card interactive" style={{ padding: "16px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <strong>{side.name}</strong>
-        {won && <span className="pill accent">Winner</span>}
-      </div>
-      <div className="small muted mt">{side.provider}</div>
-      {side.license && <div className="small muted">{side.license}</div>}
+      {streaming && (
+        <div className="lm-streaming">
+          streaming<span className="lm-caret" />
+        </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import Nav from "@/components/Nav";
 import AdManager from "@/components/AdManager";
 import ToastProvider from "@/components/Toast";
+import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
 
 const inter = Inter({
@@ -20,23 +21,67 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Chatai OpenSource — Model Arena",
+  title: "Chatai OpenSource — AI Model Arena & Leaderboard",
   description:
     "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
 };
+
+const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
+  {
+    title: "USE CASES",
+    links: [
+      { label: "Agent", href: "/agents" },
+      { label: "WebDev", href: "/webdev" },
+      { label: "Text to Image", href: "/image" },
+      { label: "Compare Models", href: "/compare" },
+      { label: "Sandbox", href: "/sandbox" },
+    ],
+  },
+  {
+    title: "LEADERBOARD RANKINGS",
+    links: [
+      { label: "Text Arena", href: "/leaderboard" },
+      { label: "Code Arena", href: "/code" },
+      { label: "Vision Arena", href: "/vision" },
+      { label: "Models", href: "/models" },
+      { label: "Explorer", href: "/explorer" },
+    ],
+  },
+  {
+    title: "COMPANY",
+    links: [
+      { label: "About", href: "/about" },
+      { label: "Blog", href: "/blog" },
+      { label: "Datasets", href: "/datasets" },
+      { label: "How it Works", href: "/how-it-works" },
+      { label: "FAQ", href: "/faq" },
+    ],
+  },
+  {
+    title: "LEGAL",
+    links: [
+      { label: "Terms of Use", href: "/terms" },
+      { label: "Privacy Policy", href: "/privacy" },
+      { label: "Support", href: "/support" },
+    ],
+  },
+];
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-theme="light" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body>
         <div className="shell">
-          <div className="bg-mesh" aria-hidden="true" />
           <header className="header">
             <Link href="/" className="brand">
-              <span className="brand-mark">A</span>
-              Chatai OpenSource
+              Chatai<span className="brand-suffix">OpenSource</span>
             </Link>
             <Nav />
+            <div className="header-actions">
+              <ThemeToggle />
+              <a href="#" className="btn-login">Log in</a>
+              <a href="#" className="btn-signup">Sign up for free</a>
+            </div>
           </header>
           <main className="main page">
             <ToastProvider />
@@ -44,7 +89,33 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <AdManager />
           </main>
           <footer className="footer">
-            Chatai OpenSource · self-hosted model arena
+            <div className="footer-grid">
+              {FOOTER_COLUMNS.map((col) => (
+                <div key={col.title} className="footer-col">
+                  <h4 className="footer-col-title">{col.title}</h4>
+                  <ul>
+                    {col.links.map((l) => (
+                      <li key={l.href}>
+                        <Link href={l.href}>{l.label}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              <div className="footer-col">
+                <h4 className="footer-col-title">FOLLOW</h4>
+                <ul>
+                  <li><a href="#" target="_blank" rel="noopener noreferrer">Discord</a></li>
+                  <li><a href="#" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+                  <li><a href="#" target="_blank" rel="noopener noreferrer">X / Twitter</a></li>
+                  <li><a href="#" target="_blank" rel="noopener noreferrer">YouTube</a></li>
+                </ul>
+              </div>
+            </div>
+            <div className="footer-bottom">
+              <span>Chatai OpenSource © 2026</span>
+              <span>Battle. Vote. Lead.</span>
+            </div>
           </footer>
         </div>
       </body>

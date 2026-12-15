@@ -3,27 +3,23 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import ThemeToggle from "./ThemeToggle";
 
 const LINKS = [
-  { href: "/", label: "Battle", icon: "swords" },
-  { href: "/leaderboard", label: "Leaderboard", icon: "trophy" },
-  { href: "/models", label: "Models", icon: "cube" },
-  { href: "/direct", label: "Chat", icon: "message" },
-  { href: "/compare", label: "Compare", icon: "columns" },
+  { href: "/", label: "Battle" },
+  { href: "/leaderboard", label: "Leaderboard" },
+  { href: "/models", label: "Models" },
+  { href: "/direct", label: "Chat" },
+  { href: "/compare", label: "Compare" },
 ];
 
 const ARENAS = [
-  { href: "/code", label: "Code", icon: "code" },
-  { href: "/webdev", label: "WebDev", icon: "browser" },
-  { href: "/copilot", label: "Copilot", icon: "sparkles" },
-  { href: "/vision", label: "Vision", icon: "image" },
-  { href: "/search", label: "Search", icon: "search" },
-  { href: "/document", label: "Document", icon: "file-text" },
-  { href: "/image", label: "Text-to-Image", icon: "image" },
-  { href: "/image-edit", label: "Image Edit", icon: "edit" },
-  { href: "/video", label: "Text-to-Video", icon: "video" },
-  { href: "/audio", label: "Audio", icon: "volume-2" },
+  { href: "/code", label: "Code" },
+  { href: "/webdev", label: "WebDev" },
+  { href: "/copilot", label: "Copilot" },
+  { href: "/vision", label: "Vision" },
+  { href: "/search", label: "Search" },
+  { href: "/image", label: "Image" },
+  { href: "/video", label: "Video" },
 ];
 
 export default function Nav() {
@@ -50,11 +46,12 @@ export default function Nav() {
           <button
             type="button"
             className="nav-drop-toggle"
-            aria-expanded="false"
+            aria-expanded={false}
             aria-haspopup="true"
             aria-current={arenaActive ? "page" : undefined}
           >
             Arenas
+            <span className="nav-drop-arrow">▾</span>
           </button>
           <div className="nav-drop-menu" role="menu">
             {ARENAS.map((a) => (
@@ -69,7 +66,6 @@ export default function Nav() {
             ))}
           </div>
         </div>
-        <ThemeToggle />
       </nav>
       <button
         type="button"
