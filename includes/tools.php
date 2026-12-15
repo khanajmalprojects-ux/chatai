@@ -51,7 +51,10 @@ if (!function_exists('tool_registry')) {
                     }
                     $count = isset($args['count']) && is_numeric($args['count'])
                         ? (int) $args['count'] : 5;
-                    $results = websearch_query($query, max(1, min(8, $count)));
+                    $fetch = isset($ctx['websearch_fetch']) && is_callable($ctx['websearch_fetch'])
+                        ? $ctx['websearch_fetch'] : null;
+                    $found = websearch_query($query, max(1, min(8, $count)), $fetch);
+                    $results = $found['results'] ?? [];
                     if ($results === []) {
                         return ['ok' => false, 'error' => 'No search results returned.'];
                     }
