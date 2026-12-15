@@ -197,6 +197,21 @@
         });
     };
 
+    // The vote is recorded server-side first; the reveal endpoint refuses to
+    // name the models until that row exists. Recording locally and asking
+    // for the reveal anyway would just get a 403.
+    const recordVote = async (winner) => {
+        const response = await fetch('api/sandbox.php?action=vote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ session_id: state.sessionId, winner })
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data || !data.ok) {
+            throw new Error((data && data.error) || `Vote failed (HTTP ${response.status}).`);
+        }
+    };
+
     /* Build flow --------------------------------------------------------- */
     const setBusy = (busy) => {
         state.busy = busy;
@@ -263,16 +278,31 @@
         }
         if (els.sbVote) {
             els.sbVote.querySelectorAll('button[data-vote]').forEach((btn) => {
-                btn.addEventListener('click', () => {
+                btn.addEventListener('click', async () => {
                     if (state.voted) return;
                     state.voted = true;
-                    if (els.sbReveal) els.sbReveal.hidden = false;
                     if (els.sbVote) {
                         els.sbVote.querySelectorAll('button[data-vote]').forEach((b) => {
                             b.disabled = true;
                             b.classList.toggle('is-selected', b === btn);
                         });
                     }
+                    try {
+                        await recordVote(btn.dataset.vote || 'tie');
+                    } catch (error) {
+                        // The vote did not land: re-enable the buttons so a
+                        // transient failure does not strand the visitor.
+                        state.voted = false;
+                        if (els.sbVote) {
+                            els.sbVote.querySelectorAll('button[data-vote]').forEach((b) => {
+                                b.disabled = false;
+                                b.classList.remove('is-selected');
+                            });
+                        }
+                        showToast(error.message, 'error');
+                        return;
+                    }
+                    if (els.sbReveal) els.sbReveal.hidden = false;
                     reveal();
                 });
             });

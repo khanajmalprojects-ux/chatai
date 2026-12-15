@@ -8,12 +8,18 @@
  *   Returns a session id and, per side, the file tree (with contents), the
  *   agent step transcript, and whether the project is a demo fill (synthetic).
  *
- * GET /api/sandbox.php?session_id=...&reveal=1
- *   Reveal the two models that built a session (called only after a vote).
+ * POST /api/sandbox.php?action=vote
+ *   Record a vote for a session. Body: { session_id, winner: a|b|tie|both_bad }
+ *   One vote per session; a second vote is rejected with 409.
  *
- * The sandbox is standalone: it does not create a vote row and does not feed
- * the Elo leaderboard. Model identities are kept off the build response so a
- * viewer stays blind until they decide.
+ * GET /api/sandbox.php?session_id=...&reveal=1
+ *   Reveal the two models that built a session. Gated server-side: the
+ *   identities are returned only when a vote row exists for the session.
+ *
+ * The sandbox is standalone: it does not create a `votes` row and does not
+ * feed the Elo leaderboard. Votes are persisted in `sandbox_votes`. Model
+ * identities are kept off the build response so a viewer stays blind until
+ * they decide, and the reveal gate is enforced here, not in the browser.
  */
 
 require_once __DIR__ . '/../includes/db.php';
@@ -141,8 +147,14 @@ if (!function_exists('sandbox_side_payload')) {
 }
 
 // Reveal: called after a vote to name the two models that built a session.
+// Gated server-side. Before Phase 0 this returned the identities for any
+// valid session id, so the "blind until you vote" rule was enforced only by
+// the browser choosing not to ask. Now a vote row must exist first.
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['reveal'])) {
     require_method('GET');
+    if (!rate_limit('sandbox_reveal_' . client_ip(), 60, 60)) {
+        json_error('Rate limit exceeded. Please try again later.', 429);
+    }
     $sessionId = (string) ($_GET['session_id'] ?? '');
     if (!preg_match('/^[0-9a-f]{16}$/', $sessionId)) {
         json_error('A valid session id is required.', 400);
@@ -150,6 +162,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['reveal'])) {
     $session = db_row('SELECT * FROM sandbox_sessions WHERE id = :id LIMIT 1', [':id' => $sessionId]);
     if ($session === null) {
         json_error('Session not found.', 404);
+    }
+    $vote = db_row('SELECT id FROM sandbox_votes WHERE session_id = :id LIMIT 1', [':id' => $sessionId]);
+    if ($vote === null) {
+        json_error('Vote required before reveal.', 403);
     }
     $name = static function ($id): string {
         if ($id === null) {
@@ -165,7 +181,53 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['reveal'])) {
     ]);
 }
 
+// Vote: persist the visitor's verdict server-side. One vote per session.
+// The session must exist and must have produced files on at least one side,
+// so a script cannot farm votes against sessions nobody built.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (($_GET['action'] ?? '') === 'vote' || (($_POST['action'] ?? '') === 'vote'))) {
+    require_method('POST');
+    if (!rate_limit('sandbox_vote_' . client_ip(), 20, 3600)) {
+        json_error('Rate limit exceeded. Please try again later.', 429);
+    }
+    $voteBody = json_decode((string) file_get_contents('php://input'), true);
+    $voteBody = is_array($voteBody) ? $voteBody : [];
+    $voteSessionId = (string) ($voteBody['session_id'] ?? '');
+    $winner = strtolower(trim((string) ($voteBody['winner'] ?? '')));
+    if (!preg_match('/^[0-9a-f]{16}$/', $voteSessionId)) {
+        json_error('A valid session id is required.', 400);
+    }
+    if (!in_array($winner, ['a', 'b', 'tie', 'both_bad'], true)) {
+        json_error('Winner must be "a", "b", "tie", or "both_bad".', 400);
+    }
+    $voteSession = db_row('SELECT * FROM sandbox_sessions WHERE id = :id LIMIT 1', [':id' => $voteSessionId]);
+    if ($voteSession === null) {
+        json_error('Session not found.', 404);
+    }
+    $existingVote = db_row('SELECT id FROM sandbox_votes WHERE session_id = :id LIMIT 1', [':id' => $voteSessionId]);
+    if ($existingVote !== null) {
+        json_error('This session has already been voted on.', 409);
+    }
+    $fileCount = (int) (db_row(
+        'SELECT COUNT(*) AS n FROM sandbox_files WHERE session_id = :id',
+        [':id' => $voteSessionId]
+    )['n'] ?? 0);
+    if ($fileCount === 0) {
+        json_error('This session has no build to vote on.', 400);
+    }
+    db_exec(
+        'INSERT INTO sandbox_votes (session_id, winner) VALUES (:id, :w)',
+        [':id' => $voteSessionId, ':w' => $winner]
+    );
+    json_response(['ok' => true, 'session_id' => $voteSessionId, 'winner' => $winner]);
+}
+
 require_method('POST');
+
+// A build runs two agents. Without a limit one visitor can burn the
+// operator's provider quota by looping builds, so this is capped per IP.
+if (!rate_limit('sandbox_build_' . client_ip(), 10, 3600)) {
+    json_error('Rate limit exceeded. Please try again later.', 429);
+}
 
 $body = json_decode((string) file_get_contents('php://input'), true);
 $body = is_array($body) ? $body : [];
