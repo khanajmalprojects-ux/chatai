@@ -234,9 +234,10 @@ $pdo = get_db();
 if ($id !== null) {
     $stmt = $pdo->prepare(
         'SELECT id, name, provider, org, license, params, context_length, release_date,
-                elo_rating, bt_rating, wins, losses, ties, active, api_key_env_var, api_endpoint, api_model_id,
+                elo_rating, bt_rating, wins, losses, ties, active,
                 model_type, modalities, is_codename, codename_label,
-                input_price_per_1M, output_price_per_1M, min_output_tokens, supports_vision, supports_search
+                input_price_per_1M, output_price_per_1M, min_output_tokens, supports_vision, supports_search,
+                api_endpoint, api_key_env_var
            FROM models
           WHERE id = :id
           LIMIT 1'
@@ -293,9 +294,6 @@ if ($id !== null) {
         'win_rate' => $total > 0 ? round(((int) $m['wins'] / $total) * 100, 1) : 0.0,
         'active' => (int) $m['active'],
         'ready' => model_has_key($m) && (int) $m['active'] === 1,
-        'api_key_env_var' => $m['api_key_env_var'],
-        'api_endpoint' => $m['api_endpoint'],
-        'api_model_id' => $m['api_model_id'],
         'rank' => $rank,
         'total_models' => $totalModels,
         'categories' => model_category_standings($pdo, $m, $id),
@@ -313,13 +311,14 @@ $hasMeta = in_array('modalities', $modelCols, true);
 $stmt = $pdo->query(
     $hasMeta
     ? 'SELECT id, name, provider, org, license, params, context_length, release_date,
-              elo_rating, bt_rating, wins, losses, ties, active, api_key_env_var, api_endpoint,
+              elo_rating, bt_rating, wins, losses, ties, active,
               modalities, model_type, is_codename, codename_label,
-              input_price_per_1M, output_price_per_1M, max_output_tokens, min_output_tokens, supports_vision, supports_search
+              input_price_per_1M, output_price_per_1M, max_output_tokens, min_output_tokens, supports_vision, supports_search,
+              api_endpoint, api_key_env_var
          FROM models
         ORDER BY elo_rating DESC, name ASC'
     : 'SELECT id, name, provider, org, license, params, context_length, release_date,
-              elo_rating, wins, losses, ties, active, api_key_env_var, api_endpoint
+              elo_rating, wins, losses, ties, active
          FROM models
         ORDER BY elo_rating DESC, name ASC'
 );

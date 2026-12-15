@@ -16,8 +16,7 @@
             'model-title', 'model-subtitle', 'model-name', 'model-provider', 'model-avatar',
             'model-elo', 'model-battles', 'model-winrate', 'model-value', 'model-org', 'model-license',
             'model-params', 'model-context', 'model-release', 'model-wins', 'model-losses',
-            'model-ties', 'model-total', 'model-rank', 'api-provider', 'api-model-id',
-            'api-endpoint', 'api-status', 'model-price-in', 'model-price-out',
+            'model-ties', 'model-total', 'model-rank', 'api-provider', 'api-status', 'model-price-in', 'model-price-out',
             'model-cost-blended', 'model-value-score', 'category-stats', 'recent-battles',
             'model-battle-btn', 'model-direct-btn', 'model-compare-btn'
         ].forEach((id) => {
@@ -167,8 +166,6 @@
         if (!model) return;
 
         if (els.apiProvider) els.apiProvider.textContent = model.provider || '—';
-        if (els.apiModelId) els.apiModelId.textContent = model.api_model_id || '—';
-        if (els.apiEndpoint) els.apiEndpoint.textContent = model.api_endpoint || '—';
         if (els.apiStatus) {
             const isActive = Boolean(model.active);
             els.apiStatus.textContent = model.ready ? 'Ready' : (isActive ? 'Active (no key)' : 'Inactive');
