@@ -294,6 +294,9 @@ if (!function_exists('model_provider_supported')) {
             'github',
             'inception',
             'cloudflare',
+            // Gateways with live-tested free tiers (2026-12-20).
+            'unorouter',
+            'tokenharbor',
         ], true);
     }
 }
@@ -359,13 +362,19 @@ if (!function_exists('fetch_ready_models')) {
 
 if (!function_exists('model_has_cost')) {
     /**
-     * True when the model row charges per token (either input or output
-     * price is > 0). Used by the free-only gate in fetch_ready_models().
+     * True when the model row must not be served on the server's own key.
+     *
+     * Fail-closed: a price we do not know is treated as a cost, never as
+     * free. Only an explicit 0 on BOTH input and output means "genuinely
+     * free". A NULL price casts to 0.0 in PHP, so the old `?? 0` form read
+     * unknown pricing as free and let unpriced models into the free pool.
      */
     function model_has_cost(array $model): bool
     {
-        return (float) ($model['input_price_per_1M'] ?? 0) > 0
-            || (float) ($model['output_price_per_1M'] ?? 0) > 0;
+        $in = $model['input_price_per_1M'] ?? null;
+        $out = $model['output_price_per_1M'] ?? null;
+        if ($in === null || $out === null) return true; // unknown = ineligible
+        return (float) $in > 0 || (float) $out > 0;
     }
 }
 

@@ -230,6 +230,18 @@ CREATE TABLE IF NOT EXISTS sandbox_files (
 CREATE INDEX IF NOT EXISTS idx_sandbox_session ON sandbox_files(session_id, side);
 CREATE INDEX IF NOT EXISTS idx_sandbox_side ON sandbox_files(session_id, side, path);
 
+-- Sandbox votes (see 20261215_sandbox_votes). One vote per session; the
+-- reveal endpoint returns model identities only when a row exists here.
+CREATE TABLE IF NOT EXISTS sandbox_votes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    winner TEXT NOT NULL CHECK (winner IN ('a', 'b', 'tie', 'both_bad')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (session_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sandbox_votes_session ON sandbox_votes(session_id);
+
 CREATE INDEX IF NOT EXISTS idx_models_active ON models(active);
 CREATE INDEX IF NOT EXISTS idx_models_elo ON models(elo_rating DESC);
 CREATE INDEX IF NOT EXISTS idx_models_provider ON models(provider);
@@ -446,6 +458,26 @@ VALUES
 -- Capability flags for seeded rows that predate the multimodal columns.
 UPDATE models SET model_type = 'router' WHERE api_model_id = 'openrouter/free:free';
 UPDATE models SET input_price_per_1M = 0, output_price_per_1M = 0 WHERE api_model_id LIKE '%:free';
+
+-- Explicit prices for every seeded row. The free-only gate (model_has_cost in
+-- includes/db.php) is fail-closed: a NULL price means "unknown" and the model
+-- is ineligible for server-funded access. Seeding NULLs therefore silently
+-- removed models from the pool. Local mocks and free-tier direct models are
+-- 0/0; paid direct providers carry their published list prices so the gate
+-- excludes them on purpose. Mirrors migrations/20261215_explicit_model_prices.
+UPDATE models SET input_price_per_1M = 0, output_price_per_1M = 0
+ WHERE provider = 'Local' AND (input_price_per_1M IS NULL OR output_price_per_1M IS NULL);
+UPDATE models SET input_price_per_1M = 0, output_price_per_1M = 0
+ WHERE provider IN ('Groq', 'Google') AND (input_price_per_1M IS NULL OR output_price_per_1M IS NULL);
+UPDATE models SET input_price_per_1M = 0.15, output_price_per_1M = 0.60 WHERE api_model_id = 'command-r';
+UPDATE models SET input_price_per_1M = 0.30, output_price_per_1M = 1.20 WHERE api_model_id = 'command-r-plus';
+UPDATE models SET input_price_per_1M = 0.10, output_price_per_1M = 0.40 WHERE api_model_id = 'command-light';
+UPDATE models SET input_price_per_1M = 0.20, output_price_per_1M = 0.60 WHERE api_model_id = 'mistral-small-latest';
+UPDATE models SET input_price_per_1M = 0.20, output_price_per_1M = 0.20 WHERE api_model_id = 'open-mistral-7b';
+UPDATE models SET input_price_per_1M = 0.20, output_price_per_1M = 0.20 WHERE api_model_id = 'open-mixtral-8x7b';
+UPDATE models SET input_price_per_1M = 0.88, output_price_per_1M = 0.88 WHERE api_model_id = 'meta-llama/Llama-3.3-70B-Instruct-Turbo';
+UPDATE models SET input_price_per_1M = 0.20, output_price_per_1M = 0.20 WHERE api_model_id = 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo';
+UPDATE models SET input_price_per_1M = 0.04, output_price_per_1M = 0.04 WHERE api_model_id = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 UPDATE models SET supports_vision = 1 WHERE api_model_id IN (
     'google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free',
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'inclusionai/ling-3.0-flash-vl:free',
