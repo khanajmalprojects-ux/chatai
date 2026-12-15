@@ -104,66 +104,90 @@ export default function SandboxPage() {
   const busyAll = busy || followupBusy;
 
   return (
-    <div>
-      <div className="hero">
-        <p className="small muted" style={{ textTransform: "uppercase", letterSpacing: "0.08em" }}>Coding workspace</p>
-        <h1>Coding Sandbox</h1>
-        <p className="lead">Give a build prompt. Two agents each create a small web project in a sandbox — a virtual file tree, not your server — and you judge the better build. No external keys needed: demo agents build a sample project so the preview always works.</p>
+    <div className="lm-container">
+      <div className="lm-page-header">
+        <span className="lm-kicker">Coding workspace</span>
+        <h1 className="lm-page-title">Coding Sandbox</h1>
+        <p className="lm-page-sub">
+          Give a build prompt. Two agents each create a small web project in a sandbox and you judge the better build. Demo agents always work without external keys.
+        </p>
       </div>
 
-      <div className="card lift">
-        <label className="field" htmlFor="sb-prompt">Build prompt</label>
+      <div className="lm-composer">
         <textarea
           id="sb-prompt"
-          className="textarea"
+          className="lm-prompt"
           rows={4}
           maxLength={4000}
           placeholder="e.g. Build a small countdown timer page with a start/stop button…"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              startBuild();
+            }
+          }}
           disabled={busyAll}
         />
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
-          <label className="field" style={{ margin: 0 }}>Agent A</label>
-          <select className="select" aria-label="Agent A" value={idA} onChange={(e) => setIdA(Number(e.target.value))} disabled={busyAll}>
-            {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-          <label className="field" style={{ margin: 0 }}>Agent B</label>
-          <select className="select" aria-label="Agent B" value={idB} onChange={(e) => setIdB(Number(e.target.value))} disabled={busyAll}>
-            {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-          <button className="btn btn-grad btn-glow" onClick={startBuild} disabled={busyAll}>
+        <div className="lm-composer-footer">
+          <div className="lm-composer-actions">
+            <span className="lm-style-label">Agent A</span>
+            <select className="lm-model-select" aria-label="Agent A" value={idA} onChange={(e) => setIdA(Number(e.target.value))} disabled={busyAll}>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <span className="lm-style-label">Agent B</span>
+            <select className="lm-model-select" aria-label="Agent B" value={idB} onChange={(e) => setIdB(Number(e.target.value))} disabled={busyAll}>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <button type="button" className="lm-send" onClick={startBuild} disabled={busyAll}>
             {busy ? "Building…" : "Build"}
           </button>
         </div>
-        <p className="small muted mt">Demo agents are selected by default. Real agents use their sandbox tools to write files.</p>
-        {msg && <div className="error-banner mt">{msg}</div>}
       </div>
 
+      <div className="lm-footnote">Demo agents are selected by default. Real agents use their sandbox tools to write files.</div>
+
+      {msg && <div className="lm-error" role="alert">{msg}</div>}
+
       {result && (
-        <div className="card mt" style={{ animation: "fadeIn 0.35s var(--ease)" }}>
-          <div className="grid grid-2" style={{ gridTemplateColumns: "1fr 1fr", gap: 0 }}>
+        <div className="lm-sandbox-result">
+          <div className="lm-battle-grid">
             <SidePanel side="A" data={result.sides.a} />
             <SidePanel side="B" data={result.sides.b} />
           </div>
 
-          <div style={{ borderTop: "1px solid var(--border)", padding: "14px 16px", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <span className="small muted">Which build is better?</span>
-            <button className="btn btn-secondary" onClick={() => submitVote("a")} disabled={voted}>A is better</button>
-            <button className="btn btn-secondary" onClick={() => submitVote("tie")} disabled={voted}>It's a tie</button>
-            <button className="btn btn-secondary" onClick={() => submitVote("b")} disabled={voted}>B is better</button>
+          <div className="lm-vote-bar">
+            <span className="lm-vote-label">Which build is better?</span>
+            <button type="button" className="lm-vote-btn" onClick={() => submitVote("a")} disabled={voted}>A is better</button>
+            <button type="button" className="lm-vote-btn" onClick={() => submitVote("tie")} disabled={voted}>It's a tie</button>
+            <button type="button" className="lm-vote-btn" onClick={() => submitVote("b")} disabled={voted}>B is better</button>
           </div>
 
           {reveal && (
-            <div className="grid grid-2" style={{ borderTop: "1px solid var(--border)", padding: "14px 16px", animation: "fadeIn 0.3s var(--ease)" }}>
-              <div><span className="tiny muted">Agent A</span><div className="strong">{reveal.a.name}</div></div>
-              <div><span className="tiny muted">Agent B</span><div className="strong">{reveal.b.name}</div></div>
+            <div className="lm-reveal">
+              <div className="lm-reveal-card">
+                <span className="lm-reveal-label">Agent A</span>
+                <strong>{reveal.a.name}</strong>
+              </div>
+              <div className="lm-reveal-card">
+                <span className="lm-reveal-label">Agent B</span>
+                <strong>{reveal.b.name}</strong>
+              </div>
             </div>
           )}
 
-          <div style={{ borderTop: "1px solid var(--border)", padding: "14px 16px", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <textarea className="textarea" rows={2} placeholder="Tell both agents what to change next…" value={followup} onChange={(e) => setFollowup(e.target.value)} disabled={followupBusy} style={{ flex: 1, minWidth: 220 }} />
-            <button className="btn btn-secondary" onClick={rebuild} disabled={followupBusy || !followup.trim()}>
+          <div className="lm-sandbox-followup">
+            <textarea
+              className="lm-followup-input"
+              rows={2}
+              placeholder="Tell both agents what to change next…"
+              value={followup}
+              onChange={(e) => setFollowup(e.target.value)}
+              disabled={followupBusy}
+            />
+            <button type="button" className="lm-send" onClick={rebuild} disabled={followupBusy || !followup.trim()}>
               {followupBusy ? "Rebuilding…" : "Rebuild both"}
             </button>
           </div>
@@ -176,43 +200,47 @@ export default function SandboxPage() {
 function SidePanel({ side, data }: { side: string; data: SbSide }) {
   const [openTab, setOpenTab] = useState<"files" | "steps">("files");
   return (
-    <div style={{ borderRight: side === "A" ? "1px solid var(--border)" : "none", minWidth: 0 }}>
-      <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", gap: 10, alignItems: "center" }}>
-        <span className="anon">Side {side}</span>
-        {data.synthetic && <span className="pill">Demo</span>}
-        {data.error && <span className="small muted" title={data.error}>⚠</span>}
+    <div className={`lm-col ${side === "A" ? "lm-col-aside" : ""}`}>
+      <div className="lm-col-header">
+        <span className="lm-col-label">Side {side}</span>
+        {data.synthetic && <span className="lm-ready-badge">Demo</span>}
+        {data.error && <span className="lm-muted" title={data.error}>⚠</span>}
       </div>
 
-      <div style={{ padding: "8px 16px 0", display: "flex", gap: 8 }}>
-        <button className="btn btn-ghost btn-sm" onClick={() => setOpenTab("files")} style={{ opacity: openTab === "files" ? 1 : 0.6 }}>Files ({data.files.length})</button>
-        <button className="btn btn-ghost btn-sm" onClick={() => setOpenTab("steps")} style={{ opacity: openTab === "steps" ? 1 : 0.6 }}>Steps ({data.steps.length})</button>
+      <div className="lm-sb-tabs">
+        <button type="button" className={`lm-sb-tab ${openTab === "files" ? "active" : ""}`} onClick={() => setOpenTab("files")}>
+          Files ({data.files.length})
+        </button>
+        <button type="button" className={`lm-sb-tab ${openTab === "steps" ? "active" : ""}`} onClick={() => setOpenTab("steps")}>
+          Steps ({data.steps.length})
+        </button>
       </div>
 
-      <div style={{ padding: "10px 16px", maxHeight: 320, overflowY: "auto" }}>
+      <div className="lm-sb-panel">
         {openTab === "files" ? (
           data.files.length === 0 ? (
-            <p className="small muted">No files yet.</p>
+            <span className="lm-muted">No files yet.</span>
           ) : (
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 4 }}>
+            <ul className="lm-sb-file-list">
               {data.files.map((f) => (
-                <li key={f.path} className="small" style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                  <code style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.path}</code>
-                  <span className="tiny muted">{f.size} B</span>
+                <li key={f.path} className="lm-sb-file">
+                  <code>{f.path}</code>
+                  <span className="lm-muted">{f.size} B</span>
                 </li>
               ))}
             </ul>
           )
         ) : (
           data.steps.length === 0 ? (
-            <p className="small muted">No steps.</p>
+            <span className="lm-muted">No steps.</span>
           ) : (
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
+            <ul className="lm-sb-step-list">
               {data.steps.map((s, i) => (
-                <li key={i} className="small" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                  <span style={{ color: s.ok ? "var(--ok)" : "var(--warn)" }}>{s.ok ? "✓" : "✕"}</span>
+                <li key={i} className="lm-sb-step">
+                  <span className={s.ok ? "lm-step-ok" : "lm-step-fail"}>{s.ok ? "✓" : "✕"}</span>
                   <div>
                     <code>{s.tool}</code>
-                    {s.output && <div className="tiny muted" style={{ whiteSpace: "pre-wrap", marginTop: 2 }}>{s.output.slice(0, 300)}</div>}
+                    {s.output && <div className="lm-muted lm-step-output">{s.output.slice(0, 300)}</div>}
                   </div>
                 </li>
               ))}
@@ -220,19 +248,19 @@ function SidePanel({ side, data }: { side: string; data: SbSide }) {
           )
         )}
         {data.verify && (
-          <div className="tiny muted" style={{ marginTop: 10, borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-            Auto-verify: {data.verify.ok ? <span style={{ color: "var(--ok)" }}>all files pass</span> : <span style={{ color: "var(--warn)" }}>needs attention</span>}
+          <div className="lm-sb-verify">
+            Auto-verify:{" "}
+            {data.verify.ok ? <span className="lm-step-ok">all files pass</span> : <span className="lm-step-fail">needs attention</span>}
           </div>
         )}
       </div>
 
-      <div style={{ borderTop: "1px solid var(--border)", padding: "10px 16px" }}>
+      <div className="lm-sb-preview">
         <iframe
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           title={`Preview of side ${side}`}
           srcDoc={buildPreviewDoc(data.files)}
-          style={{ width: "100%", height: 220, border: "1px solid var(--border)", borderRadius: 8, background: "#fff" }}
         />
       </div>
     </div>

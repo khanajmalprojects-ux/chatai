@@ -25,8 +25,8 @@ type AgentBattleResult = {
 };
 
 const WINNER_LABEL: Record<string, string> = {
-  a: "Agent A",
-  b: "Agent B",
+  a: "A is better",
+  b: "B is better",
   tie: "Tie",
   both_bad: "Both bad",
 };
@@ -104,18 +104,19 @@ export default function AgentsPage() {
   const busy = status === "loading";
 
   return (
-    <div>
-      <div className="hero">
-        <p className="small muted" style={{ textTransform: "uppercase", letterSpacing: "0.08em" }}>Agent Arena</p>
-        <h1>Agent Arena</h1>
-        <p className="lead">Two autonomous agents work the same goal, blind side-by-side, each free to use tools — web search, URL fetch, calculator, datetime. Pick the better agent; the winner climbs the Agent Arena leaderboard.</p>
+    <div className="lm-container">
+      <div className="lm-page-header">
+        <span className="lm-kicker">Agent Arena</span>
+        <h1 className="lm-page-title">Agent Arena</h1>
+        <p className="lm-page-sub">
+          Two autonomous agents work the same goal blind side-by-side, each free to use tools — web search, URL fetch, calculator, datetime. Pick the better agent; the winner climbs the leaderboard.
+        </p>
       </div>
 
-      <div className="card lift">
-        <label className="field" htmlFor="agent-prompt">Goal</label>
+      <div className="lm-composer">
         <textarea
           id="agent-prompt"
-          className="textarea"
+          className="lm-prompt"
           rows={4}
           placeholder="Enter a goal for both agents to work on…"
           value={prompt}
@@ -129,67 +130,94 @@ export default function AgentsPage() {
           }}
           disabled={busy}
         />
-        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
-          <label className="field" htmlFor="agent-cat" style={{ margin: 0 }}>Category</label>
-          <select id="agent-cat" className="select" value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
-            <option value="overall">Overall</option>
-            <option value="coding">Coding</option>
-            <option value="math">Math</option>
-            <option value="reasoning">Reasoning</option>
-          </select>
-          <button className="btn btn-grad btn-glow" onClick={() => startBattle()} disabled={busy}>
-            {busy ? "Agents at work…" : "Start agent battle"}
-          </button>
-          <span className="small muted">⏎ Enter</span>
-        </div>
-
-        {status === "idle" && !prompt && (
-          <div className="suggest" style={{ marginTop: 12 }}>
-            <span className="small muted" style={{ alignSelf: "center" }}>Try:</span>
-            {SUGGESTIONS.map((s) => (
-              <button key={s.title} className="pill" onClick={() => startBattle(s.prompt)}>{s.title}</button>
-            ))}
+        <div className="lm-composer-footer">
+          <div className="lm-composer-actions">
+            <select
+              className="lm-model-select"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              disabled={busy}
+            >
+              <option value="overall">Overall</option>
+              <option value="coding">Coding</option>
+              <option value="math">Math</option>
+              <option value="reasoning">Reasoning</option>
+            </select>
           </div>
-        )}
+          <button type="button" className="lm-send" onClick={() => startBattle()} disabled={busy}>
+            {busy ? "Agents at work…" : "Start battle"}
+          </button>
+        </div>
       </div>
 
-      {error && <div className="error-banner mt">{error}</div>}
+      {status === "idle" && !prompt && (
+        <div className="lm-suggestions">
+          {SUGGESTIONS.map((s) => (
+            <button key={s.title} type="button" className="lm-suggestion" onClick={() => startBattle(s.prompt)}>
+              {s.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && <div className="lm-error" role="alert" aria-live="polite">{error}</div>}
 
       {(busy || battle) && (
-        <div className="battle-grid mt">
-          <AgentColumn title="Agent A" content={battle?.turn.response_a} steps={battle?.turn.steps_a} streaming={busy} winner={revealInfo?.winner === "a"} revealed={revealInfo?.model_a} />
-          <AgentColumn title="Agent B" content={battle?.turn.response_b} steps={battle?.turn.steps_b} streaming={busy} winner={revealInfo?.winner === "b"} revealed={revealInfo?.model_b} />
+        <div className="lm-battle-grid">
+          <AgentColumn
+            label="Agent A"
+            content={battle?.turn.response_a}
+            steps={battle?.turn.steps_a}
+            streaming={busy}
+            winner={revealInfo?.winner === "a"}
+            revealed={revealInfo?.model_a}
+          />
+          <AgentColumn
+            label="Agent B"
+            content={battle?.turn.response_b}
+            steps={battle?.turn.steps_b}
+            streaming={busy}
+            winner={revealInfo?.winner === "b"}
+            revealed={revealInfo?.model_b}
+          />
         </div>
       )}
 
       {status === "done" && battle && (
-        <div className="card mt">
-          <div className="small muted mb">Which agent did the better job?</div>
-          <div className="vote-row">
-            {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
-              <button key={winner} className="btn btn-secondary" onClick={() => submitVote(winner)} disabled={!!pendingVote}>
-                {WINNER_LABEL[winner]}
-              </button>
-            ))}
-          </div>
-          {pendingVote && (
-            <div className="muted small mt" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span className="spinner" /> Recording vote…
-            </div>
-          )}
+        <div className="lm-vote-bar">
+          <span className="lm-vote-label">Which agent did the better job?</span>
+          {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
+            <button
+              key={winner}
+              type="button"
+              className="lm-vote-btn"
+              onClick={() => submitVote(winner)}
+              disabled={!!pendingVote}
+            >
+              {WINNER_LABEL[winner]}
+            </button>
+          ))}
+          {pendingVote && <span className="lm-vote-status">Recording…</span>}
         </div>
       )}
 
       {status === "revealed" && revealInfo && (
-        <div className="card mt" style={{ animation: "fadeIn 0.35s var(--ease)" }}>
-          <h3>Reveal</h3>
-          <div className="grid grid-2">
-            <RevealCard side={revealInfo.model_a} won={revealInfo.winner === "a"} />
-            <RevealCard side={revealInfo.model_b} won={revealInfo.winner === "b"} />
+        <div className="lm-reveal">
+          <div className="lm-reveal-card">
+            <span className="lm-reveal-label">Agent A</span>
+            <strong>{revealInfo.model_a?.name}</strong>
+            <span className="lm-reveal-provider">{revealInfo.model_a?.provider}</span>
+            {revealInfo.winner === "a" && <span className="lm-winner-tag">Winner</span>}
           </div>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 16 }}>
-            <button className="btn" onClick={nextBattle}>Next battle</button>
-            <span className="small muted">Winner: {WINNER_LABEL[revealInfo.winner ?? ""] ?? revealInfo.winner}</span>
+          <div className="lm-reveal-card">
+            <span className="lm-reveal-label">Agent B</span>
+            <strong>{revealInfo.model_b?.name}</strong>
+            <span className="lm-reveal-provider">{revealInfo.model_b?.provider}</span>
+            {revealInfo.winner === "b" && <span className="lm-winner-tag">Winner</span>}
+          </div>
+          <div className="lm-reveal-actions">
+            <button className="lm-next-btn" onClick={nextBattle}>New battle</button>
+            <span className="lm-hint">Winner: {WINNER_LABEL[revealInfo.winner ?? ""] ?? revealInfo.winner}</span>
           </div>
         </div>
       )}
@@ -198,14 +226,14 @@ export default function AgentsPage() {
 }
 
 function AgentColumn({
-  title,
+  label,
   content,
   steps,
   streaming,
   winner,
   revealed,
 }: {
-  title: string;
+  label: string;
   content?: string;
   steps?: Step[];
   streaming: boolean;
@@ -213,51 +241,40 @@ function AgentColumn({
   revealed?: { name?: string; provider?: string } | null;
 }) {
   return (
-    <div className="card battle-col">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span className="anon">{revealed?.name ?? title}</span>
-          {winner && <span className="pill accent">Winner</span>}
-        </div>
+    <div className={`lm-col ${winner ? "lm-col-winner" : ""}`}>
+      <div className="lm-col-header">
+        <span className="lm-col-label">{revealed?.name ?? label}</span>
+        {winner && <span className="lm-winner-tag">Winner</span>}
       </div>
-      {revealed?.provider && <div className="small muted">{revealed.provider}</div>}
+      {revealed?.provider && <div className="lm-muted">{revealed.provider}</div>}
 
       {!!steps && steps.length > 0 && (
-        <div className="mt" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <div className="tiny muted" style={{ textTransform: "uppercase", letterSpacing: "0.05em" }}>Tool steps</div>
+        <div className="lm-agent-steps">
+          <div className="lm-agent-steps-label">Tool steps</div>
           {steps.map((s, i) => (
-            <div key={i} className="small" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span style={{ color: s.ok ? "var(--ok)" : "var(--warn)" }}>{s.ok ? "✓" : "✕"}</span>
+            <div key={i} className="lm-agent-step">
+              <span className={s.ok ? "lm-step-ok" : "lm-step-fail"}>{s.ok ? "✓" : "✕"}</span>
               <code>{s.tool}</code>
-              <span className="tiny muted">step {s.step}</span>
+              <span className="lm-muted">step {s.step}</span>
             </div>
           ))}
         </div>
       )}
 
-      <div className="response">
+      <div className="lm-col-body">
         {content || (
           streaming ? (
-            <span className="skeleton" style={{ display: "block", height: 14, width: "90%" }} />
+            <div className="lm-skeleton" aria-hidden="true" />
           ) : (
-            <span className="muted">Awaiting response…</span>
+            <span className="lm-muted">Awaiting response…</span>
           )
         )}
       </div>
-      {streaming && <div className="small muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>streaming <span className="caret" /></div>}
-    </div>
-  );
-}
-
-function RevealCard({ side, won }: { side: { name: string; provider: string; license?: string | null }; won: boolean }) {
-  return (
-    <div className="card interactive" style={{ padding: "16px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <strong>{side.name}</strong>
-        {won && <span className="pill accent">Winner</span>}
-      </div>
-      <div className="small muted mt">{side.provider}</div>
-      {side.license && <div className="small muted">{side.license}</div>}
+      {streaming && (
+        <div className="lm-streaming">
+          streaming<span className="lm-caret" />
+        </div>
+      )}
     </div>
   );
 }

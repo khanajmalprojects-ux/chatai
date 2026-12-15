@@ -49,66 +49,65 @@ export default function DirectChatPage() {
   };
 
   return (
-    <div>
-      <h1>Direct chat</h1>
-      <p className="lead">Talk to a single model, by name.</p>
+    <div className="lm-container">
+      <div className="lm-page-header">
+        <h1 className="lm-page-title">Direct chat</h1>
+        <p className="lm-page-sub">Talk to a single model, by name.</p>
+      </div>
 
-      <div className="card mt">
-        <div style={{ display: "grid", gap: 16, gridTemplateColumns: "1fr 260px" }}>
-          <div>
-            <label className="field" htmlFor="dp">Prompt</label>
-            <textarea
-              id="dp"
-              className="textarea"
-              placeholder="Ask the model anything…"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              disabled={loading}
-            />
-          </div>
-          <div>
-            <label className="field" htmlFor="dm">Model</label>
-            <select
-              id="dm"
-              className="select"
-              value={modelId}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setModelId(v);
-                setModelName(models.find((m) => m.id === v)?.name ?? "");
-              }}
-              disabled={loading}
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="mt">
-          <button className="btn btn-grad btn-glow" onClick={send} disabled={loading}>
-            {loading ? "Thinking…" : "Send"}
+      <div className="lm-composer">
+        <textarea
+          id="dp"
+          className="lm-prompt"
+          placeholder="Enter your prompt"
+          rows={4}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          disabled={loading}
+        />
+        <div className="lm-composer-footer">
+          <select
+            className="lm-model-select"
+            value={modelId}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setModelId(v);
+              setModelName(models.find((m) => m.id === v)?.name ?? "");
+            }}
+            disabled={loading}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="lm-send"
+            onClick={send}
+            disabled={loading}
+          >
+            {loading ? "…" : "Send"}
           </button>
         </div>
       </div>
 
-      {error && <div className="error-banner mt">{error}</div>}
+      {error && <div className="lm-error" role="alert" aria-live="polite">{error}</div>}
 
       {(loading || content) && (
-        <div className="card lift mt">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <span className="anon">{modelName}</span>
+        <div className="lm-col">
+          <div className="lm-col-header">
+            <span className="lm-col-label">{modelName || "Model"}</span>
             {content && !loading && <CopyButton text={content} label="response" />}
           </div>
-          <div className="response mt">
-            {content || <span className="spinner" />}
-            {loading && <span className="caret" />}
+          <div className="lm-col-body">
+            {content || (loading ? <div className="lm-skeleton" aria-hidden="true" /> : null)}
+            {loading && content && <span className="lm-caret" />}
           </div>
         </div>
       )}

@@ -52,71 +52,75 @@ export default function ComparePage() {
   };
 
   return (
-    <div>
-      <h1>Compare</h1>
-      <p className="lead">Two named models side-by-side. This comparison is unranked — it won't move the leaderboard.</p>
+    <div className="lm-container">
+      <div className="lm-page-header">
+        <h1 className="lm-page-title">Compare</h1>
+        <p className="lm-page-sub">Two named models side-by-side. Unranked — won't move the leaderboard.</p>
+      </div>
 
-      <div className="card mt">
-        <div style={{ display: "grid", gap: 12, gridTemplateColumns: "1fr 1fr" }}>
-          <div>
-            <label className="field" htmlFor="ca">Model A</label>
-            <select id="ca" className="select" value={idA} onChange={(e) => setIdA(Number(e.target.value))} disabled={loading}>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="field" htmlFor="cb">Model B</label>
-            <select id="cb" className="select" value={idB} onChange={(e) => setIdB(Number(e.target.value))} disabled={loading}>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </div>
-        </div>
-        <div className="mt">
-          <label className="field" htmlFor="cp">Prompt</label>
-          <textarea
-            id="cp"
-            className="textarea"
-            placeholder="The same prompt for both models…"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            disabled={loading}
-          />
-        </div>
-        <div className="mt">
-          <button className="btn btn-grad btn-glow" onClick={send} disabled={loading}>
-            {loading ? "Working…" : "Compare"}
+      <div className="lm-compare-row">
+        <select
+          className="lm-model-select"
+          value={idA}
+          onChange={(e) => setIdA(Number(e.target.value))}
+          disabled={loading}
+        >
+          {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+        <select
+          className="lm-model-select"
+          value={idB}
+          onChange={(e) => setIdB(Number(e.target.value))}
+          disabled={loading}
+        >
+          {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      </div>
+
+      <div className="lm-composer">
+        <textarea
+          id="cp"
+          className="lm-prompt"
+          placeholder="Enter your prompt"
+          rows={4}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          disabled={loading}
+        />
+        <div className="lm-composer-footer">
+          <span className="lm-hint">⏎ Enter to compare</span>
+          <button type="button" className="lm-send" onClick={send} disabled={loading}>
+            {loading ? "…" : "Compare"}
           </button>
         </div>
       </div>
 
-      {error && <div className="error-banner mt">{error}</div>}
+      {error && <div className="lm-error" role="alert" aria-live="polite">{error}</div>}
 
       {(loading || result) && (
-        <div className="battle-grid mt">
-          <div className="card battle-col">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span className="anon">{result?.model_a.name ?? "Model A"}</span>
+        <div className="lm-battle-grid">
+          <div className="lm-col">
+            <div className="lm-col-header">
+              <span className="lm-col-label">{result?.model_a.name ?? "Model A"}</span>
               {result?.turn.response_a && <CopyButton text={result.turn.response_a} label="A" />}
             </div>
-            <div className="response">
-              {result?.turn.response_a ?? <span className="spinner" />}
-              {loading && <span className="caret" />}
+            <div className="lm-col-body">
+              {result?.turn.response_a ?? (loading ? <div className="lm-skeleton" aria-hidden="true" /> : null)}
             </div>
           </div>
-          <div className="card battle-col">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span className="anon">{result?.model_b.name ?? "Model B"}</span>
+          <div className="lm-col">
+            <div className="lm-col-header">
+              <span className="lm-col-label">{result?.model_b.name ?? "Model B"}</span>
               {result?.turn.response_b && <CopyButton text={result.turn.response_b} label="B" />}
             </div>
-            <div className="response">
-              {result?.turn.response_b ?? <span className="spinner" />}
-              {loading && <span className="caret" />}
+            <div className="lm-col-body">
+              {result?.turn.response_b ?? (loading ? <div className="lm-skeleton" aria-hidden="true" /> : null)}
             </div>
           </div>
         </div>

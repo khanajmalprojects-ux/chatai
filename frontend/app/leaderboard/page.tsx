@@ -23,53 +23,49 @@ export default function LeaderboardPage() {
       .finally(() => setLoading(false));
   }, [category, q]);
 
+  const cats = data?.categories ?? [];
+  const tabs = cats.some((c) => c.slug === "overall")
+    ? cats
+    : [{ slug: "overall", label: "Overall" }, ...cats];
+
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
-        <div>
-          <h1>Leaderboard</h1>
-          <p className="lead">
-            Elo ratings from head-to-head votes, with 95% bootstrap confidence intervals.
-          </p>
-        </div>
-        <div style={{ width: 220 }}>
-          <label htmlFor="lb-search" className="sr-only">Search models</label>
-          <input
-            id="lb-search"
-            className="input"
-            placeholder="Search models…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </div>
+    <div className="lm-container">
+      <div className="lm-page-header">
+        <h1 className="lm-page-title">Leaderboard</h1>
+        <p className="lm-page-sub">Elo ratings from head-to-head votes, with 95% confidence intervals.</p>
       </div>
 
-      {(data?.categories ?? []).length > 0 && (
-        <div className="chips mt">
-          {(() => {
-            const cats = data!.categories;
-            const tabs = cats.some((c) => c.slug === "overall")
-              ? cats
-              : [{ slug: "overall", label: "Overall" }, ...cats];
-            return tabs.map((c) => (
+      {cats.length > 0 && (
+        <div className="lm-arena-tabs">
+          {tabs.map((c) => (
             <button
               key={c.slug}
-              className={category === c.slug ? "pill accent" : "pill"}
+              type="button"
+              className={`lm-arena-tab ${category === c.slug ? "active" : ""}`}
               onClick={() => setCategory(c.slug)}
             >
               {c.label}
             </button>
-            ));
-          })()}
+          ))}
         </div>
       )}
 
-      {error && <div className="error-banner mt" role="alert">{error}</div>}
+      <div className="lm-lb-row">
+        <input
+          id="lb-search"
+          className="lm-lb-search"
+          placeholder="Search models…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </div>
+
+      {error && <div className="lm-error" role="alert">{error}</div>}
       {loading && <SkeletonTable rows={10} />}
 
       {data && !loading && (
-        <div className="table-wrap mt">
-          <table className="board">
+        <div className="lm-table-wrap">
+          <table className="lm-board">
             <thead>
               <tr>
                 <th>#</th>
@@ -81,26 +77,22 @@ export default function LeaderboardPage() {
                 <th>Win rate</th>
               </tr>
             </thead>
-            <tbody className="stagger">
+            <tbody>
               {data.models.map((m, i) => {
                 const maxRating = Math.max(...data.models.map((x) => x.rating ?? 0), 1);
-                const rankClass =
-                  i === 0 ? "rank top1" : i === 1 ? "rank top2" : i === 2 ? "rank top3" : "rank";
-                const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : null;
+                const rankClass = i === 0 ? "rank top1" : i === 1 ? "rank top2" : i === 2 ? "rank top3" : "rank";
                 return (
-                  <tr key={m.id} style={{ "--i": i } as CSSProperties}>
-                    <td className={rankClass}>{medal ?? i + 1}</td>
+                  <tr key={m.id}>
+                    <td className={rankClass}>{i + 1}</td>
+                    <td><Link className="lm-model-link" href={`/models/${m.id}`}>{m.name}</Link></td>
+                    <td className="lm-muted">{m.provider}</td>
                     <td>
-                      <Link className="model-link" href={`/models/${m.id}`}>{m.name}</Link>
-                    </td>
-                    <td className="muted">{m.provider}</td>
-                    <td>
-                      <div className="rating">{m.rating?.toFixed(1)}</div>
-                      <div className="rating-bar" style={{ marginTop: 4, width: 80 }}>
+                      <div className="lm-rating">{m.rating?.toFixed(1)}</div>
+                      <div className="lm-rating-bar" style={{ marginTop: 4, width: 80 }}>
                         <span style={{ width: `${Math.max(6, ((m.rating ?? 0) / maxRating) * 100)}%` }} />
                       </div>
                     </td>
-                    <td className="ci">
+                    <td className="lm-ci">
                       {m.rating_ci_low != null && m.rating_ci_high != null
                         ? `${m.rating_ci_low.toFixed(0)}–${m.rating_ci_high.toFixed(0)}`
                         : "—"}
@@ -113,7 +105,7 @@ export default function LeaderboardPage() {
             </tbody>
           </table>
           {data.models.length === 0 && (
-            <div className="muted center" style={{ padding: 24 }}>No models.</div>
+            <div className="lm-muted" style={{ padding: 24, textAlign: "center" }}>No models.</div>
           )}
         </div>
       )}

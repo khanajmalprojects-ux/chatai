@@ -137,7 +137,6 @@ export default function WorkspacePage() {
     setError(null);
     setBusy(true);
 
-    // Ensure a thread exists before we persist anything.
     let tid = currentId;
     if (!tid) {
       try {
@@ -161,7 +160,6 @@ export default function WorkspacePage() {
     setMessages((prev) => [...prev, userMsg]);
     setLive([{ side: "A", text: "" }, { side: "B", text: "" }]);
 
-    // Auto-title on the first real message.
     const currentTitle = title;
     if (currentTitle === "New chat") {
       const t = text.replace(/\s+/g, " ").trim().slice(0, 48);
@@ -219,94 +217,107 @@ export default function WorkspacePage() {
   };
 
   return (
-    <div className="workspace-layout">
-      <aside className="threads-rail" aria-label="Saved conversations">
-        <button className="btn btn-grad" onClick={newThread} disabled={busy}>
-          New thread
+    <div className="lm-workspace">
+      <aside className="lm-threads-rail" aria-label="Saved conversations">
+        <button type="button" className="lm-new-thread" onClick={newThread} disabled={busy}>
+          + New thread
         </button>
-        <div className="thread-list">
+        <div className="lm-thread-list">
           {threads.length === 0 ? (
-            <p className="muted small">No saved threads yet.</p>
+            <p className="lm-muted lm-thread-empty">No saved threads yet.</p>
           ) : (
             threads.map((t) => (
               <button
                 key={t.id}
-                className="thread-item"
+                type="button"
+                className={`lm-thread-item ${t.id === currentId ? "active" : ""}`}
                 aria-current={t.id === currentId ? "true" : undefined}
                 onClick={() => openThread(t.id)}
               >
                 <strong>{t.title ?? "Untitled"}</strong>
-                {t.last_preview && <span className="small muted">{t.last_preview}</span>}
+                {t.last_preview && <span className="lm-muted">{t.last_preview}</span>}
               </button>
             ))
           )}
         </div>
       </aside>
 
-      <section className="workspace-main card" aria-label="Workspace chat">
-        <header className="workspace-header">
-          <div>
-            <h1>{title}</h1>
-            <p className="muted small">Two models answer each message side by side. Conversations are saved automatically.</p>
+      <section className="lm-workspace-main" aria-label="Workspace chat">
+        <header className="lm-workspace-header">
+          <div className="lm-workspace-title-wrap">
+            <h1 className="lm-workspace-title">{title}</h1>
+            <p className="lm-muted">Two models answer each message side by side. Conversations are saved automatically.</p>
           </div>
-          <div className="ws-models">
-            <label className="field">
-              <span className="small">Model A</span>
-              <select className="select" value={modelA} onChange={(e) => setModelA(Number(e.target.value))} disabled={busy}>
-                {models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.provider ? ` (${m.provider})` : ""}</option>)}
+          <div className="lm-workspace-models">
+            <label className="lm-workspace-model-label">
+              <span className="lm-style-label">Model A</span>
+              <select
+                className="lm-model-select"
+                value={modelA}
+                onChange={(e) => setModelA(Number(e.target.value))}
+                disabled={busy}
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}{m.provider ? ` (${m.provider})` : ""}</option>
+                ))}
               </select>
             </label>
-            <label className="field">
-              <span className="small">Model B</span>
-              <select className="select" value={modelB} onChange={(e) => setModelB(Number(e.target.value))} disabled={busy}>
-                {models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.provider ? ` (${m.provider})` : ""}</option>)}
+            <label className="lm-workspace-model-label">
+              <span className="lm-style-label">Model B</span>
+              <select
+                className="lm-model-select"
+                value={modelB}
+                onChange={(e) => setModelB(Number(e.target.value))}
+                disabled={busy}
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}{m.provider ? ` (${m.provider})` : ""}</option>
+                ))}
               </select>
             </label>
           </div>
         </header>
 
-        <div className="ws-timeline" ref={timelineRef}>
+        <div className="lm-timeline" ref={timelineRef}>
           {messages.length === 0 && live.length === 0 && (
-            <p className="muted ws-empty">
+            <p className="lm-muted lm-timeline-empty">
               Pick two models and ask a question. Your conversation is saved so you can return to it any time.
             </p>
           )}
 
           {messages.map((m) =>
             m.role === "user" ? (
-              <div key={m.id} className="ws-user">{m.content}</div>
+              <div key={m.id} className="lm-msg lm-msg-user">{m.content}</div>
             ) : (
-              <div key={m.id} className="ws-assistant">
-                <div className="small muted ws-model-tag">{m.model_label ?? "Assistant"}</div>
-                <div className="response ws-response">
-                  <div className="ws-content">{m.content}</div>
-                  {m.content && <CopyButton text={m.content} label="Copy response" />}
-                </div>
+              <div key={m.id} className="lm-msg lm-msg-assistant">
+                <div className="lm-msg-label">{m.model_label ?? "Assistant"}</div>
+                <div className="lm-msg-content">{m.content}</div>
+                {m.content && <CopyButton text={m.content} label="Copy response" />}
               </div>
             ),
           )}
 
           {live.map((l) => (
-            <div key={l.side} className="ws-assistant">
-              <div className="small muted ws-model-tag">{l.side === "A" ? "Model A" : "Model B"} · streaming</div>
-              <div className="response ws-response">
-                {l.text || <span className="skeleton" style={{ display: "block", height: 14, width: "90%" }} />}
+            <div key={l.side} className="lm-msg lm-msg-assistant lm-msg-streaming">
+              <div className="lm-msg-label">{l.side === "A" ? "Model A" : "Model B"} · streaming</div>
+              <div className="lm-msg-content">
+                {l.text || <div className="lm-skeleton" aria-hidden="true" />}
               </div>
             </div>
           ))}
         </div>
 
-        {error && <div className="error-banner mt">{error}</div>}
+        {error && <div className="lm-error" role="alert">{error}</div>}
 
         <form
-          className="ws-composer"
+          className="lm-ws-composer"
           onSubmit={(e) => {
             e.preventDefault();
             send();
           }}
         >
           <textarea
-            className="textarea"
+            className="lm-ws-prompt"
             placeholder="Ask both models something…"
             value={prompt}
             maxLength={8000}
@@ -319,7 +330,7 @@ export default function WorkspacePage() {
             }}
             disabled={busy}
           />
-          <button className="btn btn-grad" type="submit" disabled={busy || !prompt.trim()}>
+          <button type="submit" className="lm-send" disabled={busy || !prompt.trim()}>
             {busy ? "Working…" : "Send"}
           </button>
         </form>

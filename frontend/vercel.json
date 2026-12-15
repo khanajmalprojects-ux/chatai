@@ -1,5 +1,2 @@
 {
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "https://api.chataiopensource.com/api/$1" }
-  ]
 }

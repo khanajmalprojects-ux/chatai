@@ -10,8 +10,8 @@ import { showToast } from "@/components/Toast";
 type Status = "idle" | "loading" | "done" | "voted" | "revealed";
 
 const WINNER_LABEL: Record<string, string> = {
-  a: "Model A",
-  b: "Model B",
+  a: "A is better",
+  b: "B is better",
   tie: "Tie",
   both_bad: "Both bad",
 };
@@ -178,126 +178,53 @@ export default function ArenaBattle({ slug }: { slug: string }) {
   };
 
   const busy = status === "loading";
+  const showSuggest = status === "idle" && !prompt;
 
   return (
-    <div>
-      <div className="hero">
-        <p className="small muted" style={{ textTransform: "uppercase", letterSpacing: "0.08em" }}>
-          {copy.kicker}
-        </p>
-        <h1>{copy.title}</h1>
-        <p className="lead">{copy.lede}</p>
+    <div className="lm-container">
+      {/* Arena kicker */}
+      <div className="lm-page-header">
+        <span className="lm-kicker">{copy.kicker}</span>
+        <h1 className="lm-page-title">{copy.title}</h1>
+        <p className="lm-page-sub">{copy.lede}</p>
       </div>
 
-      <div className="card lift">
-        <div className="grid" style={{ gridTemplateColumns: "1fr 220px" }}>
-          <div>
-            <label className="field" htmlFor={`p-${slug}`}>Prompt</label>
-            <textarea
-              id={`p-${slug}`}
-              className="textarea"
-              placeholder={copy.placeholder}
-              value={prompt}
-              maxLength={maxPrompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  startBattle();
-                }
-              }}
-              disabled={busy}
-            />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div>
-              <label className="field" htmlFor={`c-${slug}`}>Category</label>
-              <select
-                id={`c-${slug}`}
-                className="select"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                disabled={busy || copy.category_locked}
-              >
-                {copy.category_choices.map((ch) => (
-                  <option key={ch.value} value={ch.value}>{ch.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="field" htmlFor={`t-${slug}`}>Temperature</label>
-              <input
-                id={`t-${slug}`}
-                type="range"
-                min={0}
-                max={2}
-                step={0.1}
-                value={temperature}
-                onChange={(e) => setTemperature(Number(e.target.value))}
-                disabled={busy}
-              />
-              <div className="small muted">{temperature.toFixed(1)}</div>
-            </div>
+      {/* Composer */}
+      <div className="lm-composer">
+        <textarea
+          id={`p-${slug}`}
+          className="lm-prompt"
+          placeholder={copy.placeholder}
+          rows={4}
+          value={prompt}
+          maxLength={maxPrompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              startBattle();
+            }
+          }}
+          disabled={busy}
+        />
+        <div className="lm-composer-footer">
+          <div className="lm-composer-actions">
             <button
               type="button"
-              className="btn btn-secondary"
-              onClick={() => setStyleOpen((v) => !v)}
-            >
-              {styleOpen ? "Hide style" : "Style"}
-            </button>
-          </div>
-        </div>
-
-        {styleOpen && (
-          <div className="card mt" style={{ padding: 16, background: "transparent" }}>
-            <div className="grid grid-2">
-              <div>
-                <label className="field" htmlFor={`s-${slug}`}>Preset</label>
-                <select
-                  id={`s-${slug}`}
-                  className="select"
-                  value={preset}
-                  onChange={(e) => setPreset(e.target.value)}
-                >
-                  {(config?.presets ?? []).map((p) => (
-                    <option key={p.slug} value={p.slug}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="field" htmlFor={`sp-${slug}`}>Custom instruction</label>
-                <input
-                  id={`sp-${slug}`}
-                  className="textarea"
-                  style={{ minHeight: 40 }}
-                  placeholder="e.g. Answer in French."
-                  value={stylePrompt}
-                  maxLength={600}
-                  onChange={(e) => setStylePrompt(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {copy.accept && (
-          <div className="mt" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
+              className="lm-attach"
               onClick={() => fileInputRef.current?.click()}
               disabled={busy || files.length >= 4}
+              title="Attach image"
             >
-              {copy.attachment_label}
+              📎
             </button>
             {files.map((f) => (
-              <span key={f.id} className="pill">
+              <span key={f.id} className="lm-file-chip">
                 {f.name}
                 <button
                   type="button"
                   aria-label={`Remove ${f.name}`}
                   onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                  style={{ background: "none", border: "none", cursor: "pointer", padding: "0 0 0 6px" }}
                 >
                   ×
                 </button>
@@ -311,38 +238,94 @@ export default function ArenaBattle({ slug }: { slug: string }) {
               hidden
               onChange={onPick}
             />
+            <button
+              type="button"
+              className="lm-style-toggle"
+              onClick={() => setStyleOpen((v) => !v)}
+            >
+              {styleOpen ? "Hide settings" : "Settings"}
+            </button>
+            <select
+              className="lm-model-select"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              disabled={busy || copy.category_locked}
+            >
+              {copy.category_choices.map((ch) => (
+                <option key={ch.value} value={ch.value}>{ch.label}</option>
+              ))}
+            </select>
+            <div className="lm-temp-row">
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                value={temperature}
+                onChange={(e) => setTemperature(Number(e.target.value))}
+                disabled={busy}
+              />
+              <span className="lm-temp-value">{temperature.toFixed(1)}</span>
+            </div>
           </div>
-        )}
-
-        {status === "idle" && !prompt && (
-          <div className="suggest">
-            <span className="small muted" style={{ alignSelf: "center" }}>Try:</span>
-            {copy.suggestions.map((s) => (
-              <button key={s.title} className="pill" onClick={() => startBattle(s.prompt)}>
-                {s.title}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="mt" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <button className="btn btn-grad btn-glow" onClick={() => startBattle()} disabled={busy}>
-            {busy ? "Battle in progress…" : "Start battle"}
+          <button
+            type="button"
+            className="lm-send"
+            onClick={() => startBattle()}
+            disabled={busy}
+          >
+            {busy ? "…" : "Send"}
           </button>
-          <span className="small muted">⏎ Enter</span>
-          <span className="small muted" style={{ marginLeft: "auto" }}>{copy.footnote}</span>
-          {copy.accept && (
-            <span className="small muted" style={{ marginLeft: 8 }}>Attachments: {copy.accept}</span>
-          )}
         </div>
+
+        {styleOpen && (
+          <div className="lm-style-panel">
+            <div className="lm-style-row">
+              <label className="lm-style-label" htmlFor={`s-${slug}`}>Preset</label>
+              <select
+                id={`s-${slug}`}
+                className="lm-model-select"
+                value={preset}
+                onChange={(e) => setPreset(e.target.value)}
+              >
+                {(config?.presets ?? []).map((p) => (
+                  <option key={p.slug} value={p.slug}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="lm-style-row">
+              <label className="lm-style-label" htmlFor={`sp-${slug}`}>Custom instruction</label>
+              <input
+                id={`sp-${slug}`}
+                className="lm-style-input"
+                placeholder="e.g. Answer in French."
+                value={stylePrompt}
+                maxLength={600}
+                onChange={(e) => setStylePrompt(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
-      {error && <div className="error-banner mt">{error}</div>}
+      {/* Suggestions */}
+      {showSuggest && (
+        <div className="lm-suggestions">
+          {copy.suggestions.map((s) => (
+            <button key={s.title} type="button" className="lm-suggestion" onClick={() => startBattle(s.prompt)}>
+              {s.title}
+            </button>
+          ))}
+        </div>
+      )}
 
+      {error && <div className="lm-error" role="alert" aria-live="polite">{error}</div>}
+
+      {/* Battle grid */}
       {(busy || battle) && (
-        <div className="battle-grid mt">
+        <div className="lm-battle-grid">
           <BattleColumn
-            title="Model A"
+            label="A"
             content={tokenA}
             images={battle?.turn.images_a}
             streaming={busy}
@@ -351,7 +334,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
             revealed={revealInfo?.model_a}
           />
           <BattleColumn
-            title="Model B"
+            label="B"
             content={tokenB}
             images={battle?.turn.images_b}
             streaming={busy}
@@ -362,51 +345,53 @@ export default function ArenaBattle({ slug }: { slug: string }) {
         </div>
       )}
 
+      {/* Vote bar */}
       {status === "done" && battle && (
-        <div className="card mt">
-          <h3 style={{ marginBottom: 12 }}>Who gave the better answer?</h3>
-          <div className="vote-row">
-            {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
-              <button
-                key={winner}
-                className={`vote-btn ${winner === "a" ? "accent" : ""}`}
-                onClick={() => submitVote(winner)}
-                disabled={!!pendingVote}
-              >
-                <span style={{ fontSize: 16 }}>{winner === "a" ? "🏆" : winner === "b" ? "🏆" : winner === "tie" ? "⚖️" : "❌"}</span>
-                {WINNER_LABEL[winner]}
-              </button>
-            ))}
-          </div>
-          {pendingVote && (
-            <div className="muted small mt" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "center" }}>
-              <span className="spinner" /> Recording vote…
-            </div>
-          )}
+        <div className="lm-vote-bar">
+          {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
+            <button
+              key={winner}
+              type="button"
+              className="lm-vote-btn"
+              onClick={() => submitVote(winner)}
+              disabled={!!pendingVote}
+            >
+              {WINNER_LABEL[winner]}
+            </button>
+          ))}
+          {pendingVote && <span className="lm-vote-status">Recording…</span>}
         </div>
       )}
 
+      {/* Reveal */}
       {status === "revealed" && revealInfo && (
-        <div className="card mt" style={{ animation: "fadeIn 0.35s var(--ease)" }}>
-          <h3>Reveal</h3>
-          <div className="grid grid-2">
-            <RevealCard side={revealInfo.model_a} won={revealInfo.winner === "a"} />
-            <RevealCard side={revealInfo.model_b} won={revealInfo.winner === "b"} />
+        <div className="lm-reveal">
+          <div className="lm-reveal-card">
+            <span className="lm-reveal-label">Model A</span>
+            <strong>{revealInfo.model_a?.name}</strong>
+            <span className="lm-reveal-provider">{revealInfo.model_a?.provider}</span>
+            {revealInfo.winner === "a" && <span className="lm-winner-tag">Winner</span>}
           </div>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 16 }}>
-            <button className="btn" onClick={nextBattle}>Next battle</button>
-            <span className="small muted">
-              Winner: {WINNER_LABEL[revealInfo.winner ?? ""] ?? revealInfo.winner}
-            </span>
+          <div className="lm-reveal-card">
+            <span className="lm-reveal-label">Model B</span>
+            <strong>{revealInfo.model_b?.name}</strong>
+            <span className="lm-reveal-provider">{revealInfo.model_b?.provider}</span>
+            {revealInfo.winner === "b" && <span className="lm-winner-tag">Winner</span>}
+          </div>
+          <div className="lm-reveal-actions">
+            <button className="lm-next-btn" onClick={nextBattle}>New battle</button>
+            <span className="lm-hint">Press <kbd>n</kbd> for next battle</span>
           </div>
         </div>
       )}
+
+      <div className="lm-footnote">{copy.footnote}</div>
     </div>
   );
 }
 
 function BattleColumn({
-  title,
+  label,
   content,
   images,
   streaming,
@@ -414,7 +399,7 @@ function BattleColumn({
   winner,
   revealed,
 }: {
-  title: string;
+  label: string;
   content: string;
   images?: string[];
   streaming: boolean;
@@ -423,51 +408,33 @@ function BattleColumn({
   revealed?: { name?: string; provider?: string } | null;
 }) {
   return (
-    <div className={`card battle-col ${winner ? "winner" : ""}`}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span className="anon">{revealed?.name ?? title}</span>
-          {winner && <span className="pill accent">🏆 Winner</span>}
-        </div>
-        {showCopy && content && <CopyButton text={content} label={`${title} response`} />}
+    <div className={`lm-col ${winner ? "lm-col-winner" : ""}`}>
+      <div className="lm-col-header">
+        <span className="lm-col-label">{revealed?.name ?? label}</span>
+        {winner && <span className="lm-winner-tag">Winner</span>}
+        {showCopy && content && <CopyButton text={content} label={`${label} response`} />}
       </div>
-      {revealed?.provider && <div className="small muted">{revealed.provider}</div>}
-      {images && images.length > 0 && (
-        <div className="mt" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {images.map((u) => (
-            <img key={u} src={u} alt="" style={{ maxWidth: 160, borderRadius: 8, border: "1px solid var(--border)" }} />
-          ))}
-        </div>
-      )}
-      <div className="response">
+      <div className="lm-col-body">
+        {images && images.length > 0 && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            {images.map((u) => (
+              <img key={u} src={u} alt="" style={{ maxWidth: 160, borderRadius: 8, border: "1px solid var(--border)" }} />
+            ))}
+          </div>
+        )}
         {content || (
           streaming ? (
-            <span className="skeleton" style={{ display: "block", height: 14, width: "90%" }} />
+            <div className="lm-skeleton" aria-hidden="true" />
           ) : (
-            <span className="muted">Awaiting response…</span>
+            <span className="lm-muted">Awaiting response…</span>
           )
         )}
       </div>
-      {streaming && <div className="small muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>streaming <span className="caret" /></div>}
-    </div>
-  );
-}
-
-function RevealCard({
-  side,
-  won,
-}: {
-  side: { name: string; provider: string; license?: string | null };
-  won: boolean;
-}) {
-  return (
-    <div className="card interactive" style={{ padding: "16px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <strong>{side.name}</strong>
-        {won && <span className="pill accent">Winner</span>}
-      </div>
-      <div className="small muted mt">{side.provider}</div>
-      {side.license && <div className="small muted">{side.license}</div>}
+      {streaming && (
+        <div className="lm-streaming">
+          streaming<span className="lm-caret" />
+        </div>
+      )}
     </div>
   );
 }
