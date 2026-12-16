@@ -9,6 +9,7 @@ require_once __DIR__ . '/helpers.php';
 // database, so nothing gains a fatal just from including llm.php.
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/provider_health.php';
+require_once __DIR__ . '/cost_guard.php';
 
 /**
  * chataiopensource - unified LLM provider client.
@@ -48,6 +49,27 @@ if (!function_exists('llm_temperature')) {
     }
 }
 
+if (!function_exists('llm_api_key')) {
+    /**
+     * The key to authenticate a provider call with.
+     *
+     * A BYOK key (the visitor's own, sent per request) wins over the
+     * server's key: the visitor asked for their own credential to be used,
+     * and their spend is their own. Falls back to the model's server key
+     * from .env when no BYOK key was sent.
+     */
+    function llm_api_key(array $model): string
+    {
+        if (function_exists('byok_key')) {
+            $visitor = byok_key();
+            if ($visitor !== null && $visitor !== '') {
+                return $visitor;
+            }
+        }
+        return (string) (env((string) ($model['api_key_env_var'] ?? '')) ?? '');
+    }
+}
+
 if (!function_exists('llm_request_headers')) {
     /**
      * Return provider-specific auth / routing headers as a name => value map.
@@ -65,7 +87,7 @@ if (!function_exists('llm_request_headers')) {
             'Accept'       => 'application/json',
         ];
         $provider = strtolower((string) ($model['provider'] ?? ''));
-        $apiKey = (string) (env((string) ($model['api_key_env_var'] ?? '')) ?? '');
+        $apiKey = llm_api_key($model);
 
         switch ($provider) {
             case 'google':
@@ -603,6 +625,14 @@ if (!function_exists('llm_log_usage')) {
      */
     function llm_log_usage(array $model, string $prompt, string $outputText, ?array $providerUsage = null): void
     {
+        // A BYOK call is paid for by the visitor, so the operator's ledger
+        // neither blocks it nor records it.
+        if (function_exists('byok_key')) {
+            $visitor = byok_key();
+            if ($visitor !== null && $visitor !== '') {
+                return;
+            }
+        }
         if (llm_is_local($model)) {
             return;
         }
@@ -632,6 +662,17 @@ if (!function_exists('llm_log_usage')) {
             ]);
         } catch (Throwable $e) {
             // Logging must never break a conversation.
+        }
+        // The guard's own counter is what the budget check reads, so it has to
+        // be updated on the same path as the ledger. A failure here must not
+        // break the conversation either - the worst case is that the guard
+        // under-counts by one call.
+        try {
+            if (function_exists('cost_guard_record')) {
+                cost_guard_record($usd);
+            }
+        } catch (Throwable $e) {
+            // Never break a conversation over a spend counter.
         }
     }
 }
@@ -686,8 +727,23 @@ if (!function_exists('llm_budget_exceeded')) {
      */
     function llm_budget_exceeded(array $model): bool
     {
+        // A BYOK call is paid for by the visitor, so the operator's budget
+        // neither blocks it nor is charged for it.
+        if (function_exists('byok_key')) {
+            $visitor = byok_key();
+            if ($visitor !== null && $visitor !== '') {
+                return false;
+            }
+        }
         if (!llm_model_has_cost($model)) {
             return false;
+        }
+        // The cost guard is the authoritative daily cap (Phase 1). It reads
+        // the same CHATAIOPS_DAILY_BUDGET_USD env var, but tracks spend in
+        // cost_guard_daily so the check is a single indexed read rather than
+        // a scan over the whole llm_usage ledger.
+        if (function_exists('cost_guard_exceeded')) {
+            return cost_guard_exceeded();
         }
         $budget = llm_daily_budget();
         if ($budget <= 0) {
@@ -1024,8 +1080,8 @@ if (!function_exists('llm_build_handle')) {
      */
     function llm_build_handle(array $model, string $prompt, ?string $system = null, array $history = [], array $style = [], array $images = [])
     {
-        $apiKey = env((string) $model['api_key_env_var']);
-        if ($apiKey === null || $apiKey === '') {
+        $apiKey = llm_api_key($model);
+        if ($apiKey === '') {
             return 'No API key set for ' . $model['api_key_env_var'] . '. Add it to your .env file.';
         }
         if (llm_budget_exceeded($model)) {
@@ -1142,8 +1198,8 @@ if (!function_exists('llm_build_handle_stream')) {
      */
     function llm_build_handle_stream(array $model, string $prompt, ?string $system = null, array $history = [], array $style = [], array $images = [], ?callable $write = null)
     {
-        $apiKey = env((string) $model['api_key_env_var']);
-        if ($apiKey === null || $apiKey === '') {
+        $apiKey = llm_api_key($model);
+        if ($apiKey === '') {
             return 'No API key set for ' . $model['api_key_env_var'] . '. Add it to your .env file.';
         }
         if (llm_budget_exceeded($model)) {

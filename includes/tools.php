@@ -5,6 +5,7 @@ require_once __DIR__ . '/env.php';
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/websearch.php';
 require_once __DIR__ . '/sandbox.php';
+require_once __DIR__ . '/api_keys.php';
 
 /**
  * chataiopensource - tool registry and executor for the agent layer.
@@ -518,6 +519,21 @@ if (!function_exists('tool_execute')) {
         $def = tool_registry()[$name] ?? null;
         if ($def === null) {
             return ['ok' => false, 'output' => '', 'error' => 'Unknown tool: ' . $name, 'tool' => $name];
+        }
+        // Per-key tool permissions (Phase 1). The ctx carries the key that
+        // authorised the call; without one, the tool is refused rather than
+        // allowed by default - a missing key must not widen access.
+        if (array_key_exists('api_key', $ctx)) {
+            $key = (string) ($ctx['api_key'] ?? '');
+            $check = api_key_can_call($key, $name);
+            if (!$check['allowed']) {
+                return [
+                    'ok' => false,
+                    'output' => '',
+                    'error' => 'Tool not permitted for this key (' . $check['reason'] . ').',
+                    'tool' => $name,
+                ];
+            }
         }
         $ctx['max_output'] = (int) ($ctx['max_output'] ?? 4000);
         try {

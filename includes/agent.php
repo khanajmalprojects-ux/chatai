@@ -74,6 +74,10 @@ if (!function_exists('agent_run')) {
 
             $toolCtx = isset($config['tool_ctx']) && is_array($config['tool_ctx'])
                 ? $config['tool_ctx'] : [];
+            // The key that authorises the tool call. A BYOK key is the
+            // visitor's own; otherwise it is the server key for this model.
+            // tool_execute() refuses a tool the key is not granted.
+            $toolCtx['api_key'] = llm_api_key($model);
             $exec = tool_execute($call['tool'], $call['args'], ['max_output' => (int) ($config['max_output'] ?? 4000)] + $toolCtx);
             $entry = [
                 'step' => $step,
