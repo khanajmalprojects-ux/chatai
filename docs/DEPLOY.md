@@ -259,6 +259,13 @@ php /path/to/public_html/migrate.php
 keeps the schema current. If you enable the background Bradley-Terry refresh
 (`tools/bt_refresh.php`), add that as a separate cron job too.
 
+The per-key daily spend quota is reset by its own cron, on the same nightly cadence
+as `tools/bt_refresh.php` (e.g. at 00:05 UTC):
+
+```
+php /path/to/public_html/tools/api_key_reset.php
+```
+
 ## Smoke test after cutover
 
 - `GET /` → 200; a text battle submits and returns two columns.
