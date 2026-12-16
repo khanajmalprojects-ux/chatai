@@ -12,23 +12,31 @@
 
 declare(strict_types=1);
 
-function curl_http_code(string $url, int $timeout = 30): int
+function curl_http_code(string $url, int $timeout = 30, string $method = 'GET'): int
 {
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_NOBODY, true);
+    curl_setopt($ch, CURLOPT_NOBODY, $method === 'HEAD');
     curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+    if ($method === 'POST') {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, '');
+    }
     curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
     return $code;
 }
 
-function curl_body(string $url): string
+function curl_body(string $url, string $method = 'GET'): string
 {
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+    if ($method === 'POST') {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, '');
+    }
     $body = curl_exec($ch);
     curl_close($ch);
     return $body === false ? '' : $body;
@@ -202,59 +210,121 @@ if (!$ready) {
 echo "Server ready on port $port (poll interval 200 ms)\n";
 
 // --- Page / API / tool checks -------------------------------------------
+//
+// Each entry is [name, expected status codes]. A 200 is the normal answer;
+// the exceptions are endpoints that are deliberately not public over HTTP:
+//
+//   migrate.php  403 - CLI-only tool (migrate.php:19 refuses non-CLI SAPI)
+//   router.php   404 - the router never serves itself (router.php:49)
+//   tools/*      404 - server-side directory, blocked by router.php:54
+//   api/*        405 - POST-only endpoint, rejects GET (helpers.php:129)
+//
+// These are asserted, not skipped: the check fails if the endpoint stops
+// refusing the way it is designed to.
 $pages = [
-    'about', 'agent', 'agents', 'battle', 'blog', 'code', 'compare', 'copilot',
-    'datasets', 'direct', 'document', 'explorer', 'faq', 'how-it-works',
-    'image-edit', 'image', 'index', 'leaderboard', 'migrate', 'model', 'privacy',
-    'router', 'sandbox', 'search-arena', 'search', 'support', 'supporters',
-    'terms', 'video', 'vision', 'webdev', 'workspace',
+    'about' => [200], 'agent' => [200], 'agents' => [200], 'battle' => [200],
+    'blog' => [200], 'code' => [200], 'compare' => [200], 'copilot' => [200],
+    'datasets' => [200], 'direct' => [200], 'document' => [200],
+    'explorer' => [200], 'faq' => [200], 'how-it-works' => [200],
+    'image-edit' => [200], 'image' => [200], 'index' => [200],
+    'leaderboard' => [200], 'migrate' => [403], 'model' => [200],
+    'privacy' => [200], 'router' => [404], 'sandbox' => [200],
+    'search-arena' => [200], 'search' => [200], 'support' => [200],
+    'supporters' => [200], 'terms' => [200], 'video' => [200], 'vision' => [200],
+    'webdev' => [200], 'workspace' => [200],
 ];
 
+// GET-readable endpoints answer 200; POST-only ones answer 405 to a GET;
+// the rest answer 400 because they validate their input before the method
+// check (a missing battle_id / member_id / token).
 $apis = [
-    'activity', 'agent', 'agent_battle', 'analytics', 'auth', 'chat', 'config',
-    'create-order', 'donation_webhook', 'feedback', 'funding_stats', 'health',
-    'leaderboard', 'models', 'redeem', 'reveal', 'rewards', 'sandbox',
-    'supporter_delete', 'threads', 'upload', 'verify-payment', 'vote',
+    'activity' => [200], 'agent' => [405], 'agent_battle' => [405],
+    'analytics' => [405], 'auth' => [405], 'chat' => [405], 'config' => [200],
+    'create-order' => [405], 'donation_webhook' => [405], 'feedback' => [400],
+    'funding_stats' => [200], 'health' => [200], 'leaderboard' => [200],
+    'models' => [200], 'redeem' => [405], 'reveal' => [405], 'rewards' => [400],
+    'sandbox' => [405], 'supporter_delete' => [400], 'threads' => [400],
+    'upload' => [405], 'verify-payment' => [405], 'vote' => [405],
 ];
 
-$tools = ['api_key_reset', 'backup_db', 'bt_refresh', 'make_arena_page'];
+$tools = [
+    'api_key_reset' => [404], 'backup_db' => [404], 'bt_refresh' => [404],
+    'make_arena_page' => [404],
+];
 
 $failures = 0;
 $checked = 0;
 
-function check(string $label, string $url): void
+/**
+ * PHP writes diagnostics to the response body as "<Type>: <message>" - e.g.
+ * "Notice: Undefined array key \"x\" in /path/file.php on line 12". Matching
+ * the bare word "Notice" instead would flag ordinary page copy ("without
+ * notice", the .battle-notice CSS class), so the type must be followed by a
+ * colon to count as a real diagnostic.
+ *
+ * The type may be wrapped in markup: with display_errors on, PHP emits
+ * "<b>Warning</b>: ..." and "<br />" line breaks, so the tag between the word
+ * and the colon has to be tolerated.
+ */
+function php_diagnostics_in(string $body): array
+{
+    $found = [];
+    $pattern = '/\b(Fatal error|Parse error|Warning|Notice|Deprecated)\b(?:<[^>]*>)*\s*:\s*(?:<[^>]*>)*\s*[^\n]*/i';
+    if (preg_match_all($pattern, $body, $m) > 0) {
+        foreach ($m[0] as $line) {
+            $found[] = trim(strip_tags($line));
+        }
+    }
+    return $found;
+}
+
+/**
+ * Check one URL against the status it is supposed to return.
+ *
+ * $expected is a list of acceptable status codes. A protected or POST-only
+ * endpoint is expected to answer 401/403/405 to a GET, and that is a PASS -
+ * the point of the check is that the endpoint answers the way it is designed
+ * to, not that every URL answers 200.
+ *
+ * @param list<int> $expected Acceptable HTTP status codes.
+ */
+function check(string $label, string $url, array $expected = [200], string $method = 'GET'): void
 {
     global $failures, $checked;
     $checked++;
 
-    $code = curl_http_code($url);
-    if ($code !== 200) {
-        echo "FAIL $label: HTTP $code (expected 200) $url\n";
+    $code = curl_http_code($url, 30, $method);
+    if (!in_array($code, $expected, true)) {
+        echo "FAIL $label: HTTP $code (expected " . implode(' or ', $expected) . ") $url\n";
         $failures++;
         return;
     }
 
-    $body = curl_body($url);
-    foreach (['Fatal error', 'Warning', 'Notice', 'Deprecated'] as $needle) {
-        if (stripos($body, $needle) !== false) {
-            echo "FAIL $label: found '$needle' in body $url\n";
-            $failures++;
-            return;
+    // A non-200 answer is still a real answer: check it for PHP diagnostics
+    // too, so a 403 that leaks a stack trace is caught.
+    $body = curl_body($url, $method);
+    $diagnostics = php_diagnostics_in($body);
+    if ($diagnostics !== []) {
+        echo "FAIL $label: PHP diagnostic in body $url\n";
+        foreach ($diagnostics as $d) {
+            echo "       $d\n";
         }
+        $failures++;
+        return;
     }
 
-    echo "ok   $label: HTTP 200 clean $url\n";
+    echo "ok   $label: HTTP $code clean $url\n";
 }
 
 try {
-    foreach ($pages as $page) {
-        check("page", "$base/$page.php");
+    foreach ($pages as $page => $expected) {
+        check("page", "$base/$page.php", $expected);
     }
-    foreach ($apis as $api) {
-        check("api", "$base/api/$api.php");
+    foreach ($apis as $api => $expected) {
+        check("api", "$base/api/$api.php", $expected);
     }
-    foreach ($tools as $tool) {
-        check("tool", "$base/tools/$tool.php");
+    foreach ($tools as $tool => $expected) {
+        check("tool", "$base/tools/$tool.php", $expected);
     }
 } finally {
     $stop_server_fn();

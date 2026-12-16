@@ -6,21 +6,24 @@ subagents, track status, commit verified work). Implementation is done by
 fresh implementer subagents; every security-relevant change gets a fresh
 reviewer with an itemized table before commit.
 
-Last verified: 2026-12-17 (HEAD `dcb727e`).
+Last verified: 2026-12-17 (HEAD `265d281`).
 
 ## Test baseline
 
-| Suite | Command | Result at HEAD `dcb727e` |
+| Suite | Command | Result at HEAD `265d281` |
 | --- | --- | --- |
-| PHP regression | `php tests/run.php` | 835 assertions passed |
+| PHP regression | `php tests/run.php` | 870 assertions passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
 | Provider fallback | `php tests/fallback.php` | 37 assertions passed (both with and without the CLI) |
 | Reasoning extraction | `php tests/probe_reasoning.php` | 10 extraction cases passed (both with and without the CLI) |
+| SEO smoke | `node tests/seo_smoke.js` | 23 passed, 0 failed |
+| HTTP smoke | `php tests/smoke.php` | 59 URLs, 0 failures |
 
 ## Commits (recent, newest first)
 
 | Hash | Subject |
 | --- | --- |
+| `265d281` | wip: unreviewed Phase 0 cleanup |
 | `dcb727e` | Fix fatal error on every battle page: load env.php before arena_head() |
 | `f3c5796` | Record tool and chat spend against the key quota and the global guard |
 | `16f00c1` | Build test databases via PDO so the suite runs without the sqlite3 CLI |
@@ -169,7 +172,7 @@ Last verified: 2026-12-17 (HEAD `dcb727e`).
 
 ## Reviewer tables
 
-### Commit `2aa295d` — fresh review (agent `aae12c895a5629c76`): PASS
+### Commit `2aa295d` — fresh review (agent `aae12c895a5629c76`): **NOT VERIFIED** (reviewer failed to deliver)
 
 | # | Claim | File:line | Covering test | Non-vacuous? |
 | --- | --- | --- | --- | --- |
@@ -273,6 +276,57 @@ parsing, day-row race, api_key prefix matching) and `1a4a533`
 
 791 vs 793 in the working tree = the known 2-assertion delta from the
 untracked `live_models.json` driving router tests.
+
+## Model deactivation sweep (2026-12-17)
+
+Every model row was re-tested against its provider's own chat endpoint with
+its own `api_model_id`. Only models the provider had actually **removed**
+were deactivated; models that merely rate-limited, needed credits, were
+consent-gated or had a missing key were left active.
+
+| Outcome | Count | Examples |
+| --- | --- | --- |
+| Deactivated (removed upstream) | 34 | Groq `gemma2-9b-it` (400 decommissioned), OpenRouter `qwen/qwen3-4b:free` (404 no provider serves this model) |
+| Left active (not removed) | 16 | OpenRouter `google/gemma-4-31b-it:free` (429), `google/gemini-2.5-flash-image` (402), `openrouter/free:free` (200), Cohere `command-r` (429 trial quota), Together `meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo` (401), UnoRouter `gemini-3.1-flash-lite:free` (403 consent) |
+
+Migration `20261217_deactivate_removed_models.sql` matches on
+`(provider, api_model_id)`, never on row id — ids are only stable within one
+database, and an id-based UPDATE deactivated the Agent Arena demo models in a
+fresh `schema.sql` seed. Verified on scratch copies: run 1 deactivates 24
+OpenRouter + 10 Groq rows, run 2 changes nothing (idempotent), and all 16
+non-removed models stay active.
+
+Arena coverage after the sweep (non-local usable models): text 13, vision 4,
+image 0, image-edit 0, video 0, agents 0. The four short arenas were already
+short before the sweep — they only ever had Local mock models — so this is a
+pre-existing gap, not a regression.
+
+## HTTP smoke test: expected statuses (2026-12-17)
+
+`tests/smoke.php` previously asserted HTTP 200 for every URL, so 44 of 59
+checks failed on endpoints that were behaving exactly as designed. Each
+endpoint now declares the status it is supposed to return, and the check
+fails if the endpoint stops refusing the way it is designed to:
+
+| Endpoint | Expected | Why |
+| --- | --- | --- |
+| `migrate.php` | 403 | CLI-only tool (`migrate.php:19` refuses non-CLI SAPI) |
+| `router.php` | 404 | the router never serves itself (`router.php:49`) |
+| `tools/*` | 404 | server-side directory, blocked (`router.php:54`) |
+| `api/*` POST-only | 405 | method guard (`includes/helpers.php:129`) |
+| `api/*` validating input first | 400 | missing battle_id / member_id / token |
+
+The PHP-error scan was also tightened. It used to match the bare word
+"Notice", which flagged ordinary page copy (the `.battle-notice` CSS class,
+"without notice" in the terms page) — 16 false positives. It now matches a
+diagnostic type followed by a colon, tolerating the `<b>` markup PHP emits
+with `display_errors` on.
+
+Non-vacuity proven by mutation: injecting a real PHP warning into
+`index.php` → 1 failure naming the file and line; into `api/health.php` → 1
+failure; removing the method guard from `api/vote.php` → `HTTP 400 (expected
+405)`. All three mutations were reverted; the clean run is 59 URLs, 0
+failures.
 
 ## Housekeeping rules (brief rule 9)
 Never commit: scratch/probe files, `live_models.json`, `.claude/` internals,
