@@ -2472,12 +2472,20 @@ require_once $root . '/includes/cost_guard.php';
 require_once $root . '/includes/api_keys.php';
 
 $restoreBudget = getenv('CHATAIOPS_DAILY_BUDGET_USD');
+$restoreBudgetEnv = $_ENV['CHATAIOPS_DAILY_BUDGET_USD'] ?? null;
+$restoreBudgetServer = $_SERVER['CHATAIOPS_DAILY_BUDGET_USD'] ?? null;
 
 // A cap of 0 means "no paid calls at all", so an unset or malformed value
 // must land on 0 rather than on a partially-parsed number. (float) would
 // accept "10usd" as 10.0 and "1e308" as a number large enough to disable
 // the guard entirely.
+//
+// "Unset" has to clear all three sources env() reads: putenv() alone leaves
+// $_ENV populated (env.php falls back to it), and chataiopens_env_load()
+// copies the real .env into both at first read - so without this the test
+// would silently depend on whatever the local .env happens to set.
 putenv('CHATAIOPS_DAILY_BUDGET_USD');
+unset($_ENV['CHATAIOPS_DAILY_BUDGET_USD'], $_SERVER['CHATAIOPS_DAILY_BUDGET_USD']);
 $t->same('unset budget yields a cap of 0', 0.0, cost_guard_cap());
 $t->check('an unset budget blocks paid calls', cost_guard_exceeded());
 
@@ -2536,10 +2544,34 @@ $t->same('a non-finite budget yields a cap of 0', 0.0, cost_guard_cap());
 putenv('CHATAIOPS_DAILY_BUDGET_USD=+5');
 $t->same('a signed budget is accepted', 5.0, cost_guard_cap());
 
+// llm_daily_budget() reads the same env var on the fallback path in
+// llm_budget_exceeded(). It must apply the same validation - a (float)
+// cast there would accept "10usd" and "1e308" exactly as the old
+// cost_guard_cap() did.
+putenv('CHATAIOPS_DAILY_BUDGET_USD=10usd');
+$t->same('llm_daily_budget rejects a trailing-unit budget', 0.0, llm_daily_budget());
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1e308');
+$t->same('llm_daily_budget rejects an absurdly large budget', 0.0, llm_daily_budget());
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1000000');
+$t->same('llm_daily_budget rejects a budget above the ceiling', 0.0, llm_daily_budget());
+putenv('CHATAIOPS_DAILY_BUDGET_USD=10.50');
+$t->same('llm_daily_budget accepts a plain decimal budget', 10.5, llm_daily_budget());
+$t->same('llm_daily_budget agrees with cost_guard_cap', cost_guard_cap(), llm_daily_budget());
+
 if ($restoreBudget === false) {
     putenv('CHATAIOPS_DAILY_BUDGET_USD');
 } else {
     putenv('CHATAIOPS_DAILY_BUDGET_USD=' . $restoreBudget);
+}
+if ($restoreBudgetEnv === null) {
+    unset($_ENV['CHATAIOPS_DAILY_BUDGET_USD']);
+} else {
+    $_ENV['CHATAIOPS_DAILY_BUDGET_USD'] = $restoreBudgetEnv;
+}
+if ($restoreBudgetServer === null) {
+    unset($_SERVER['CHATAIOPS_DAILY_BUDGET_USD']);
+} else {
+    $_SERVER['CHATAIOPS_DAILY_BUDGET_USD'] = $restoreBudgetServer;
 }
 
 $t->group('cost guard: day row is race-safe');
@@ -2577,6 +2609,8 @@ db_exec('DELETE FROM cost_guard_daily WHERE day = ?', [$day]);
 db_exec('DELETE FROM cost_guard_alerts WHERE day = ?', [$day]);
 
 $restoreBudget = getenv('CHATAIOPS_DAILY_BUDGET_USD');
+$restoreBudgetEnv = $_ENV['CHATAIOPS_DAILY_BUDGET_USD'] ?? null;
+$restoreBudgetServer = $_SERVER['CHATAIOPS_DAILY_BUDGET_USD'] ?? null;
 putenv('CHATAIOPS_DAILY_BUDGET_USD=10');
 
 cost_guard_record(0);
@@ -2608,6 +2642,16 @@ if ($restoreBudget === false) {
     putenv('CHATAIOPS_DAILY_BUDGET_USD');
 } else {
     putenv('CHATAIOPS_DAILY_BUDGET_USD=' . $restoreBudget);
+}
+if ($restoreBudgetEnv === null) {
+    unset($_ENV['CHATAIOPS_DAILY_BUDGET_USD']);
+} else {
+    $_ENV['CHATAIOPS_DAILY_BUDGET_USD'] = $restoreBudgetEnv;
+}
+if ($restoreBudgetServer === null) {
+    unset($_SERVER['CHATAIOPS_DAILY_BUDGET_USD']);
+} else {
+    $_SERVER['CHATAIOPS_DAILY_BUDGET_USD'] = $restoreBudgetServer;
 }
 
 $t->group('api keys: prefix lookup');

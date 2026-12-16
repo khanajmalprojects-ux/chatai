@@ -685,8 +685,20 @@ if (!function_exists('llm_daily_budget')) {
      */
     function llm_daily_budget(): float
     {
-        $v = (float) env('CHATAIOPS_DAILY_BUDGET_USD', '0');
-        return is_finite($v) && $v > 0 ? $v : 0.0;
+        // Delegate to the cost guard so there is exactly one place that
+        // parses CHATAIOPS_DAILY_BUDGET_USD. A (float) cast here would
+        // partially parse typos ("10usd" -> 10.0) and accept "1e308",
+        // disabling the guard - the same defect cost_guard_cap() was
+        // fixed for.
+        if (function_exists('cost_guard_cap')) {
+            return cost_guard_cap();
+        }
+        $raw = trim((string) env('CHATAIOPS_DAILY_BUDGET_USD', '0'));
+        if (!is_numeric($raw)) {
+            return 0.0;
+        }
+        $v = (float) $raw;
+        return is_finite($v) && $v > 0 && $v <= 100000.0 ? $v : 0.0;
     }
 }
 
