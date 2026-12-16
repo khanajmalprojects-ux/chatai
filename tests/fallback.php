@@ -31,16 +31,40 @@ require_once $root . '/includes/helpers.php';
 require_once $root . '/includes/db.php';
 require_once $root . '/includes/provider_health.php';
 
-// Build the throwaway database from the shipped schema.
+// Build the throwaway database from the shipped schema. PDO is preferred when
+// the sqlite driver is available (needs no external binary); the sqlite3 CLI
+// stays as the fallback for hosts without pdo_sqlite.
 $schema = (string) @file_get_contents($root . '/schema.sql');
-$load = proc_open(['sqlite3', '-batch', $tmpDb], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-if (!is_resource($load)) {
-    fwrite(STDERR, "sqlite3 CLI is required\n");
-    exit(1);
+$drivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
+if (in_array('sqlite', $drivers, true)) {
+    try {
+        $pdo = new PDO('sqlite:' . $tmpDb, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        ]);
+        $pdo->exec($schema);
+        // Release the handle: on Windows an open PDO keeps the file locked and
+        // the shutdown unlink silently fails, leaking the temp database.
+        $pdo = null;
+    } catch (Throwable $e) {
+        fwrite(STDERR, "schema.sql failed to load: {$e->getMessage()}\n");
+        exit(1);
+    }
+} else {
+    $load = proc_open(['sqlite3', '-batch', $tmpDb], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($load)) {
+        fwrite(STDERR, "sqlite3 CLI is required\n");
+        exit(1);
+    }
+    fwrite($pipes[0], $schema);
+    fclose($pipes[0]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    if (proc_close($load) !== 0) {
+        fwrite(STDERR, "schema.sql failed to load: {$err}\n");
+        exit(1);
+    }
 }
-fwrite($pipes[0], $schema);
-fclose($pipes[0]);
-proc_close($load);
 
 $pass = 0;
 $fail = 0;

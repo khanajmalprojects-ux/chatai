@@ -40,24 +40,42 @@ if ($schema === false) {
     exit(1);
 }
 
-// The schema seeds its own 10 models; load it through the sqlite3 CLI.
-$load = proc_open(
-    ['sqlite3', '-batch', $tmpDb],
-    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-    $pipes
-);
-if (!is_resource($load)) {
-    fwrite(STDERR, "sqlite3 CLI is required to build the test database\n");
-    exit(1);
-}
-fwrite($pipes[0], $schema);
-fclose($pipes[0]);
-$err = stream_get_contents($pipes[2]);
-fclose($pipes[1]);
-fclose($pipes[2]);
-if (proc_close($load) !== 0) {
-    fwrite(STDERR, "schema.sql failed to load: {$err}\n");
-    exit(1);
+// The schema seeds its own 10 models; load it via PDO when the sqlite driver
+// is available (needs no external binary), falling back to the sqlite3 CLI
+// for hosts without pdo_sqlite.
+$drivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
+if (in_array('sqlite', $drivers, true)) {
+    try {
+        $pdo = new PDO('sqlite:' . $tmpDb, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        ]);
+        $pdo->exec($schema);
+        // Release the handle: on Windows an open PDO keeps the file locked and
+        // the shutdown unlink below silently fails, leaking the temp database.
+        $pdo = null;
+    } catch (Throwable $e) {
+        fwrite(STDERR, "schema.sql failed to load: {$e->getMessage()}\n");
+        exit(1);
+    }
+} else {
+    $load = proc_open(
+        ['sqlite3', '-batch', $tmpDb],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes
+    );
+    if (!is_resource($load)) {
+        fwrite(STDERR, "sqlite3 CLI is required to build the test database\n");
+        exit(1);
+    }
+    fwrite($pipes[0], $schema);
+    fclose($pipes[0]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    if (proc_close($load) !== 0) {
+        fwrite(STDERR, "schema.sql failed to load: {$err}\n");
+        exit(1);
+    }
 }
 
 register_shutdown_function(static function () use ($tmpDb, $restoreDbPath): void {
@@ -652,6 +670,20 @@ $t->same('rowCount is 0 when nothing matched', 0, $none->rowCount());
 
 $t->group('db: CliSqlite fallback returns rows (regression)');
 
+// The fallback driver shells out to the sqlite3 CLI. A host that has
+// pdo_sqlite but no sqlite3 binary still runs the whole suite on native PDO,
+// so skip this CLI-specific probe instead of failing it. The exit code is
+// the reliable signal: on some platforms proc_open hands back a resource
+// even when the binary is missing, and the failure only shows up as a
+// non-zero exit.
+$cliProbeProc = @proc_open(['sqlite3', '-version'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $cliProbePipes);
+$cliAvailable = false;
+if (is_resource($cliProbeProc)) {
+    fclose($cliProbePipes[1]);
+    fclose($cliProbePipes[2]);
+    $cliAvailable = proc_close($cliProbeProc) === 0;
+}
+
 $cliProbeDb = sys_get_temp_dir() . '/chataiopensource-cliprobe-' . getmypid() . '.db';
 $cliProbeScript = sys_get_temp_dir() . '/chataiopensource-cliprobe.php';
 @unlink($cliProbeDb);
@@ -675,17 +707,22 @@ $out['unmatched'] = $stmt->fetch();
 $out['count'] = $db->query('SELECT COUNT(*) AS n FROM probe')->fetch();
 echo json_encode($out);
 PHP);
-$cliProbeCmd = PHP_BINARY . ' ' . escapeshellarg($cliProbeScript)
-    . ' ' . escapeshellarg($root) . ' ' . escapeshellarg($cliProbeDb);
-$cliProbeRaw = (string) shell_exec($cliProbeCmd);
-$cliProbe = json_decode($cliProbeRaw, true);
-$t->check('the CliSqlite fallback probe ran', is_array($cliProbe), 'output: ' . substr($cliProbeRaw, 0, 200));
-if (is_array($cliProbe)) {
-    $t->same('the fallback returns every row', 2, count($cliProbe['all'] ?? []));
-    $t->same('the fallback returns the most specific prefix', 'sk-or-v1-', $cliProbe['longest']['prefix'] ?? null);
-    $t->same('the fallback returns no row for an unmatched key', false, $cliProbe['unmatched'] ?? null);
-    $t->same('the fallback returns an aggregate row', 2, (int) ($cliProbe['count']['n'] ?? 0));
-    $t->same('the fallback preserves a value containing a newline', "line1\nline2", $cliProbe['all'][1]['body'] ?? null);
+
+if ($cliAvailable) {
+    $cliProbeCmd = PHP_BINARY . ' ' . escapeshellarg($cliProbeScript)
+        . ' ' . escapeshellarg($root) . ' ' . escapeshellarg($cliProbeDb);
+    $cliProbeRaw = (string) shell_exec($cliProbeCmd);
+    $cliProbe = json_decode($cliProbeRaw, true);
+    $t->check('the CliSqlite fallback probe ran', is_array($cliProbe), 'output: ' . substr($cliProbeRaw, 0, 200));
+    if (is_array($cliProbe)) {
+        $t->same('the fallback returns every row', 2, count($cliProbe['all'] ?? []));
+        $t->same('the fallback returns the most specific prefix', 'sk-or-v1-', $cliProbe['longest']['prefix'] ?? null);
+        $t->same('the fallback returns no row for an unmatched key', false, $cliProbe['unmatched'] ?? null);
+        $t->same('the fallback returns an aggregate row', 2, (int) ($cliProbe['count']['n'] ?? 0));
+        $t->same('the fallback preserves a value containing a newline', "line1\nline2", $cliProbe['all'][1]['body'] ?? null);
+    }
+} else {
+    $t->skipIf(true, 'the CliSqlite fallback probe ran', 'sqlite3 CLI is not available on this host');
 }
 @unlink($cliProbeDb);
 @unlink($cliProbeScript);
@@ -2779,18 +2816,43 @@ try {
 ";
 }
 PHP);
-// Clear the copy so the worker's SELECT finds no day row.
-$raceClear = proc_open(
-    ['sqlite3', '-batch', $raceDb],
-    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-    $racePipes
-);
-if (is_resource($raceClear)) {
-    fwrite($racePipes[0], 'DELETE FROM cost_guard_daily; DELETE FROM cost_guard_alerts;');
+// Clear the copy so the worker's SELECT finds no day row. A silently-skipped
+// clear would leave the day row in place and make the race test vacuous, so
+// this must fail loudly rather than continue.
+$raceClearSql = 'DELETE FROM cost_guard_daily; DELETE FROM cost_guard_alerts;';
+$raceDrivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
+if (in_array('sqlite', $raceDrivers, true)) {
+    try {
+        $raceClearPdo = new PDO('sqlite:' . $raceDb, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        ]);
+        $raceClearPdo->exec($raceClearSql);
+        // Release the handle: on Windows an open PDO keeps the file locked and
+        // the unlink below silently fails, leaking the race database.
+        $raceClearPdo = null;
+    } catch (Throwable $e) {
+        fwrite(STDERR, "Could not clear the race-test database: {$e->getMessage()}\n");
+        exit(1);
+    }
+} else {
+    $raceClear = proc_open(
+        ['sqlite3', '-batch', $raceDb],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $racePipes
+    );
+    if (!is_resource($raceClear)) {
+        fwrite(STDERR, "sqlite3 CLI is required to clear the race-test database\n");
+        exit(1);
+    }
+    fwrite($racePipes[0], $raceClearSql);
     fclose($racePipes[0]);
+    $raceClearErr = stream_get_contents($racePipes[2]);
     fclose($racePipes[1]);
     fclose($racePipes[2]);
-    proc_close($raceClear);
+    if (proc_close($raceClear) !== 0) {
+        fwrite(STDERR, "Could not clear the race-test database: {$raceClearErr}\n");
+        exit(1);
+    }
 }
 // Hold an exclusive lock: the worker's SELECT runs (and sees no row) while its
 // INSERT blocks. Then insert the day row ourselves - the competing request
