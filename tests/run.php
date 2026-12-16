@@ -2071,6 +2071,8 @@ $t->check('funding_stats returns all 5 expected keys', array_key_exists('raised_
     && array_key_exists('cap_usd', $stats)
     && array_key_exists('calls_today', $stats)
     && array_key_exists('supporters_count', $stats), 'got ' . implode(',', array_keys($stats)));
+$t->check('funding_stats raised_paise is a non-negative int', is_int($stats['raised_paise']) && $stats['raised_paise'] >= 0, 'got ' . var_export($stats['raised_paise'], true));
+$t->check('funding_stats supporters_count is a non-negative int', is_int($stats['supporters_count']) && $stats['supporters_count'] >= 0, 'got ' . var_export($stats['supporters_count'], true));
 
 $tiers = funding_tiers();
 $t->check('funding_tiers returns a non-empty list of tier rows', is_array($tiers) && count($tiers) > 0);
