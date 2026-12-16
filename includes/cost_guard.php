@@ -10,10 +10,10 @@ declare(strict_types=1);
  * budget (CHATAIOPS_DAILY_BUDGET_USD), while a per-key quota can cap one key
  * below that budget.
  *
- * The cap is stored per row rather than read from .env so that the cap that
- * was actually in force when the spend happened is recoverable later. A row
- * whose cap is NULL means "the global budget was in force"; a row with a
- * positive cap means a stricter per-key or per-day limit applied.
+ * The stored cap_usd is a historical record of the cap in force when the row
+ * was created (NULL when the cap was 0/unset at insert time). It is NOT
+ * consulted for enforcement: cost_guard_exceeded() and cost_guard_record()
+ * always re-read CHATAIOPS_DAILY_BUDGET_USD via cost_guard_cap().
  *
  * Threshold alerts are recorded in cost_guard_alerts so an operator can see
  * that the guard fired without having to reconstruct it from the ledger.

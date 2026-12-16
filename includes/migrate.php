@@ -95,6 +95,35 @@ if (!function_exists('migrate_sqlite_binary')) {
                 return $candidate;
             }
         }
+
+        // Windows: the POSIX paths above never match, so probe PATH for
+        // sqlite3.exe. `where.exe` is the Windows equivalent of `which`;
+        // the command string is fixed (no user input), so this is safe.
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $where = @shell_exec('where.exe sqlite3 2>nul');
+            if (is_string($where) && trim($where) !== '') {
+                $first = trim(explode("\n", $where)[0]);
+                if ($first !== '' && is_executable($first)) {
+                    return $first;
+                }
+            }
+            $pathEnv = getenv('PATH');
+            if (is_string($pathEnv) && $pathEnv !== '') {
+                foreach (explode(PATH_SEPARATOR, $pathEnv) as $dir) {
+                    $dir = trim($dir);
+                    if ($dir === '') {
+                        continue;
+                    }
+                    foreach (['sqlite3.exe', 'sqlite3'] as $name) {
+                        $candidate = rtrim($dir, '\\/') . DIRECTORY_SEPARATOR . $name;
+                        if (is_executable($candidate)) {
+                            return $candidate;
+                        }
+                    }
+                }
+            }
+        }
+
         return null;
     }
 }
@@ -179,6 +208,24 @@ if (!function_exists('migrate_bootstrap_database')) {
         $schema = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'schema.sql';
         if (!is_readable($schema)) {
             return ['ok' => false, 'output' => 'schema.sql is missing or unreadable.', 'created' => false];
+        }
+
+        // Prefer PDO when the sqlite driver is available: it needs no external
+        // binary, so a clean clone works on hosts (Windows in particular) that
+        // have pdo_sqlite but no sqlite3 CLI on PATH. The CLI stays as the
+        // fallback for hosts without pdo_sqlite.
+        $drivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
+        if (in_array('sqlite', $drivers, true)) {
+            try {
+                $pdo = new PDO('sqlite:' . $file, null, null, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                ]);
+                $pdo->exec((string) file_get_contents($schema));
+                $pdo = null;
+            } catch (Throwable $e) {
+                return ['ok' => false, 'output' => 'Initialising from schema.sql failed: ' . $e->getMessage(), 'created' => false];
+            }
+            return ['ok' => true, 'output' => 'Initialised ' . basename($file) . ' from schema.sql.', 'created' => true];
         }
 
         $result = migrate_sqlite_script($file, (string) file_get_contents($schema));

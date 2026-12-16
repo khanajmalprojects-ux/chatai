@@ -898,6 +898,59 @@ $t->check('the failing migration was not recorded as applied', (static function 
 @unlink($brokenFile);
 
 /* ------------------------------------------------------------------ *
+ * 9b. Bootstrap a missing database from schema.sql
+ *
+ * migrate_bootstrap_database() used to hard-require the sqlite3 CLI, whose
+ * lookup only probed POSIX paths - so on Windows (where pdo_sqlite is
+ * available but sqlite3 usually is not on a standard path) a clean clone
+ * could not initialise at all. The bootstrap must prefer PDO when the
+ * sqlite driver is present and keep the CLI only as a fallback.
+ * ------------------------------------------------------------------ */
+
+$t->group('migrate: bootstrap from schema.sql');
+
+$bootstrapDb = sys_get_temp_dir() . '/chataiopensource-bootstrap-' . getmypid() . '.db';
+foreach ([$bootstrapDb, $bootstrapDb . '-wal', $bootstrapDb . '-shm'] as $staleBootstrap) {
+    @unlink($staleBootstrap);
+}
+
+$restoreDbPathEnv = $_ENV['CHATAIOPS_DB_PATH'] ?? null;
+$restoreDbPathServer = $_SERVER['CHATAIOPS_DB_PATH'] ?? null;
+putenv('CHATAIOPS_DB_PATH=' . $bootstrapDb);
+$_ENV['CHATAIOPS_DB_PATH'] = $bootstrapDb;
+$_SERVER['CHATAIOPS_DB_PATH'] = $bootstrapDb;
+
+$bootstrap = migrate_bootstrap_database();
+$t->check('bootstrap reports ok for a missing database', $bootstrap['ok'] === true, $bootstrap['output']);
+$t->check('bootstrap reports created=true for a missing database', $bootstrap['created'] === true);
+
+$bootstrapHasModels = false;
+if (is_file($bootstrapDb) && in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    $bootstrapProbe = new PDO('sqlite:' . $bootstrapDb, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $bootstrapRow = $bootstrapProbe->query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'models'")->fetch(PDO::FETCH_ASSOC);
+    $bootstrapHasModels = $bootstrapRow !== false && (int) $bootstrapRow['n'] === 1;
+    $bootstrapProbe = null;
+}
+$t->check('bootstrap creates the schema (models table exists)', $bootstrapHasModels);
+
+// Restore the suite database path so later tests are unaffected.
+putenv('CHATAIOPS_DB_PATH=' . $tmpDb);
+if ($restoreDbPathEnv === null) {
+    unset($_ENV['CHATAIOPS_DB_PATH']);
+} else {
+    $_ENV['CHATAIOPS_DB_PATH'] = $restoreDbPathEnv;
+}
+if ($restoreDbPathServer === null) {
+    unset($_SERVER['CHATAIOPS_DB_PATH']);
+} else {
+    $_SERVER['CHATAIOPS_DB_PATH'] = $restoreDbPathServer;
+}
+
+foreach ([$bootstrapDb, $bootstrapDb . '-wal', $bootstrapDb . '-shm'] as $staleBootstrap) {
+    @unlink($staleBootstrap);
+}
+
+/* ------------------------------------------------------------------ *
  * 10. Style controls
  * ------------------------------------------------------------------ */
 
@@ -2817,9 +2870,18 @@ $t->same('spend inside the same band fires no second 50% alert', 1, count(array_
 // Two concurrent calls can both observe spend below a threshold and both try
 // to fire its alert. The NOT EXISTS guard keeps one row per day/threshold
 // even when the crossing is attempted twice.
+//
+// The cap is $10, so the 50% threshold is $5.00. We reset spend to 4.99
+// before each record call so that BOTH calls see before=4.99 (< 5.00) and
+// after=5.01 (>= 5.00), meaning both attempt the INSERT. Without this reset
+// the second call would see before=5.01 >= threshold and skip the insert,
+// making the NOT EXISTS guard untested.
 db_exec('DELETE FROM cost_guard_alerts WHERE day = ?', [$day]);
 db_exec('UPDATE cost_guard_daily SET spend_usd = 4.99 WHERE day = ?', [$day]);
 cost_guard_record(0.02);
+// Reset spend back below the threshold so the second call genuinely
+// re-crosses and attempts a second INSERT.
+db_exec('UPDATE cost_guard_daily SET spend_usd = 4.99 WHERE day = ?', [$day]);
 cost_guard_record(0.02);
 $t->same('a repeated threshold crossing fires one alert', 1, count(array_filter(
     cost_guard_alerts_today(),
