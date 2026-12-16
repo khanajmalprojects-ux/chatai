@@ -70,6 +70,13 @@ ensure these are uploaded:
 - `database.db` (built above)
 - `uploads/` **must exist and be writable by PHP** (vision/image battles upload here)
 
+`includes/`, `migrations/` and `tools/` are uploaded because the app and the
+cron jobs need them at runtime: `migrate.php` reads the SQL files in
+`migrations/`, and the cron runs `tools/bt_refresh.php` and
+`tools/api_key_reset.php` from the web root. They are **not** web-reachable —
+the root `.htaccess` rewrites those directories to 404 and each has its own
+`Require all denied`. Uploading them is required; serving them is not.
+
 ### Upload allowlist — what must NOT go to the server
 
 These are development-only. Uploading them is not harmless: `tests/` and `docs/` contain
@@ -81,11 +88,11 @@ business in a public web root.
 | `.claude/` | Agent config, skills, local settings. Not needed at runtime; may contain local-only paths. |
 | `tests/` | The regression suite. `tests/run.php` is CLI-only, but the directory has no reason to be web-reachable. |
 | `docs/` | Deploy notes, launch copy, internal docs. Contains no secrets, but it is not part of the site. |
-| `tools/` | Background scripts (`bt_refresh.php` etc.). Run by cron, not by the web. |
 | `README.md`, `HANDOFF.md`, `.env.example` | Not required at runtime. `.env.example` is a template, not a config. |
 | `database.db.bak-*`, `.env.bak-*` | Secret copies of the database and the credentials. Never upload these. |
 | `live_models.json` | Local scratch from a model sync. Regenerated, not shipped. |
 | `frontend/` | The archived Next.js copy. It is a different deployment target and is not served by this app. |
+| `.git/`, `.vscode/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` | Local tooling and agent state. `.hallmark/salt` is a local secret; none of it is needed at runtime. |
 
 The per-directory `.htaccess` deny rules (`includes/`, `migrations/`, `tools/`, `tests/`,
 `storage/`) are a second line of defence, not a substitute for the allowlist. A file that
@@ -175,6 +182,7 @@ for u in \
   "https://chataiopensource.com/includes/api_keys.php" \
   "https://chataiopensource.com/migrations/20261216_api_keys.sql" \
   "https://chataiopensource.com/migrations/20261216_usage_cost.sql" \
+  "https://chataiopensource.com/migrations/20261217_deactivate_removed_models.sql" \
   "https://chataiopensource.com/tests/run.php" \
   "https://chataiopensource.com/tools/bt_refresh.php" ; do
   printf "%-70s %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u")"
@@ -278,6 +286,24 @@ php /path/to/public_html/tools/api_key_reset.php
 - `GET /api/funding_stats.php` → 200 with `Cache-Control: public, max-age=30`.
 - `GET /supporters.php` → 200.
 - `php migrate.php --status` → 0 pending.
+
+### Automated smoke test
+
+`php tests/smoke.php` runs the whole set against a scratch database and a
+throwaway `php -S` server, and asserts the status each endpoint is designed to
+return — 200 for pages, 403 for the CLI-only `migrate.php`, 404 for
+`router.php` and `tools/`, 405 for POST-only APIs, 400 where input validation
+runs first. It also fails on any PHP diagnostic in a response body.
+
+Run it locally before deploying, not on the host (`tests/` is not uploaded):
+
+```bash
+php tests/smoke.php     # expect: Checked 59 URLs, 0 failure(s)
+```
+
+A non-zero failure count means either a real regression or a changed
+expectation — check the failing URL against the table above before changing
+the test.
 
 ## Rollback
 
