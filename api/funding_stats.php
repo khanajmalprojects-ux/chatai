@@ -11,13 +11,10 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/funding.php';
 
 // GET only — return 405 for any other method.
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    http_response_code(405);
-    json_response(['ok' => false, 'error' => 'Method not allowed.'], 405);
-}
+require_method('GET');
 
-// Client cache header (30 seconds) since the supporters page polls every ~15s.
-header('Cache-Control: max-age=30');
+// The cache header is set through json_response() below: a standalone
+// Cache-Control header call would be clobbered by it.
 
 $raisedPaise     = 0;
 $spendTodayUsd   = 0.0;
@@ -51,4 +48,4 @@ json_response([
     'calls_today'      => $callsToday,
     'supporters_count' => $supportersCount,
     'supporters'       => $supporters,
-]);
+], 200, 'public, max-age=30');

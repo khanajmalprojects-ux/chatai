@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS supporters (
     provider_payment_id TEXT,
     source TEXT NOT NULL DEFAULT 'manual',
     public_ok INTEGER NOT NULL DEFAULT 0,
+    refunded INTEGER NOT NULL DEFAULT 0,
     consent_at DATETIME,
     delete_token TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

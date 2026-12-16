@@ -14,6 +14,8 @@ header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/usage.php';
 require_once __DIR__ . '/../includes/mail.php';
+require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/env.php';
 
 require_method('POST');
 
@@ -35,6 +37,57 @@ if ($orderId === '' || $paymentId === '' || $signature === '') {
 $expected = hash_hmac('sha256', $orderId . '|' . $paymentId, $secret);
 if (!hash_equals($expected, $signature)) {
     json_error('Signature mismatch. Payment could not be verified.', 400);
+}
+
+// Revenue-integrity check: the signature proves the payment id belongs
+// to the order but says nothing about the amount. The amount is
+// client-supplied at order creation (floor ₹1), so a client could pay
+// ₹1 and receive the ₹100-tier unlimited code. Fetch the payment from
+// Razorpay and compare its amount to the stored order price.
+$storedOrder = db_row(
+    'SELECT order_id, amount_paise FROM payment_orders WHERE order_id = ? LIMIT 1',
+    [$orderId]
+);
+if ($storedOrder === null) {
+    json_error('Unknown order.', 400);
+}
+
+$keyId = trim((string) (env('RAZORPAY_KEY_ID') ?? ''));
+if ($keyId === '') {
+    json_error('Razorpay is not configured.', 503);
+}
+
+$ch = curl_init('https://api.razorpay.com/v1/payments/' . rawurlencode($paymentId));
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+    CURLOPT_USERPWD        => $keyId . ':' . $secret,
+    CURLOPT_TIMEOUT        => 20,
+]);
+$paymentResponse = curl_exec($ch);
+$paymentStatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$paymentError = curl_error($ch);
+curl_close($ch);
+
+if ($paymentError !== '' || $paymentStatus < 200 || $paymentStatus >= 300) {
+    json_error('Could not verify the payment with the provider.', 502);
+}
+
+$payment = json_decode((string) $paymentResponse, true);
+if (!is_array($payment)) {
+    json_error('Could not verify the payment with the provider.', 502);
+}
+
+if ((string) ($payment['status'] ?? '') !== 'captured') {
+    json_error('Payment was not completed.', 400);
+}
+
+if (trim((string) ($payment['order_id'] ?? '')) !== $orderId) {
+    json_error('Payment does not belong to this order.', 400);
+}
+
+if ((int) ($payment['amount'] ?? 0) !== (int) $storedOrder['amount_paise']) {
+    json_error('Payment amount does not match the order.', 400);
 }
 
 // Issue the access code for this order (idempotent per order).

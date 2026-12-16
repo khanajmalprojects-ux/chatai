@@ -2048,7 +2048,9 @@ $t->group('funding: supporter recording and stats');
 
 require_once $root . '/includes/funding.php';
 
-$token = 'test-' . bin2hex(random_bytes(16));
+// Use a canonical 64-char lowercase hex token so the new normalization
+// does not replace it, and the dedup test works as before.
+$token = bin2hex(random_bytes(32));
 $supporterId = funding_record_supporter([
     'display_name' => 'Test Supporter',
     'email'        => 'test@example.com',
@@ -2154,8 +2156,298 @@ $t->check('funding_delete_by_token returns true on first call (row exists)', $fi
 $secondDelete = funding_delete_by_token($delToken);
 $t->check('funding_delete_by_token returns false on second call (row already deleted)', $secondDelete === false);
 
+// --- Refund exclusion test ---
+// Record a supporter with a provider_payment_id, then simulate the refund
+// flip and verify that funding_stats() no longer counts that row.
+
+$refundPayId = 'pay_ref_001';
+$refundAmount = 5000;
+$preRefundStats = funding_stats();
+$preRefundTotal = $preRefundStats['raised_paise'];
+
+$refundRowId = funding_record_supporter([
+    'display_name' => 'Refund Test',
+    'email'        => 'refund@example.com',
+    'amount_paise' => $refundAmount,
+    'currency'     => 'INR',
+    'source'       => 'razorpay',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => bin2hex(random_bytes(32)),
+    'provider_payment_id' => $refundPayId,
+]);
+$t->check('funding_record_supporter (refund test row) returns a positive int id',
+    is_int($refundRowId) && $refundRowId > 0, 'got ' . var_export($refundRowId, true));
+
+// Intermediate state: before the refund flip, the new row must be counted.
+$midRefundStats = funding_stats();
+$t->check('funding_stats raised_paise includes the refund-test row before the flip',
+    $midRefundStats['raised_paise'] === $preRefundTotal + $refundAmount,
+    'pre=' . $preRefundTotal . ' +refund=' . $refundAmount . ' mid=' . $midRefundStats['raised_paise']);
+
+// Simulate the refund flip that api/donation_webhook.php performs on
+// refund.processed.
+$flipAffected = db_exec(
+    'UPDATE supporters SET refunded = 1 WHERE provider_payment_id = ?',
+    [$refundPayId]
+);
+$t->check('db_exec refund flip affects exactly one row', $flipAffected === 1, 'got ' . $flipAffected);
+
+$postRefundStats = funding_stats();
+$t->check('funding_stats raised_paise excludes the refunded row',
+    $postRefundStats['raised_paise'] === $preRefundTotal,
+    'pre=' . $preRefundTotal . ' post=' . $postRefundStats['raised_paise']);
+// The row should now be excluded, so the total should be the pre-refund total
+// plus the other supporters we created earlier in this group (not including
+// the refunded one). Simpler check: supporters_count should have not increased.
+$t->check('funding_stats supporters_count excludes refunded rows',
+    $postRefundStats['supporters_count'] === $preRefundStats['supporters_count'],
+    'pre=' . $preRefundStats['supporters_count'] . ' post=' . $postRefundStats['supporters_count']);
+
+// --- Partial refund test ---
+// A partial refund must subtract only the refunded amount, not exclude the
+// whole row: record 50000, simulate the webhook's partial-refund UPDATE
+// (amount_paise = amount_paise - 10000), and verify stats reflect 40000.
+$partialPayId = 'pay_partial_001';
+$prePartialTotal = funding_stats()['raised_paise'];
+$partialRowId = funding_record_supporter([
+    'display_name' => 'Partial Refund Test',
+    'email'        => 'partial@example.com',
+    'amount_paise' => 50000,
+    'currency'     => 'INR',
+    'source'       => 'razorpay',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => bin2hex(random_bytes(32)),
+    'provider_payment_id' => $partialPayId,
+]);
+$t->check('funding_record_supporter (partial refund row) returns a positive int id',
+    is_int($partialRowId) && $partialRowId > 0, 'got ' . var_export($partialRowId, true));
+$partialAffected = db_exec(
+    'UPDATE supporters SET amount_paise = amount_paise - ? WHERE provider_payment_id = ?',
+    [10000, $partialPayId]
+);
+$t->check('db_exec partial refund affects exactly one row', $partialAffected === 1, 'got ' . $partialAffected);
+$t->check('funding_stats raised_paise reflects only the partial refund (50000 - 10000)',
+    funding_stats()['raised_paise'] === $prePartialTotal + 40000,
+    'pre=' . $prePartialTotal . ' post=' . funding_stats()['raised_paise']);
+
+// --- Public hall-of-fame refund exclusion test ---
+// A refunded donor must disappear from funding_supporters_public().
+$publicPayId = 'pay_public_ref_001';
+$publicRowId = funding_record_supporter([
+    'display_name' => 'Public Refund Test',
+    'email'        => 'publicrefund@example.com',
+    'amount_paise' => 7000,
+    'currency'     => 'INR',
+    'source'       => 'razorpay',
+    'public_ok'    => 1,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => bin2hex(random_bytes(32)),
+    'provider_payment_id' => $publicPayId,
+]);
+$t->check('funding_record_supporter (public refund row) returns a positive int id',
+    is_int($publicRowId) && $publicRowId > 0, 'got ' . var_export($publicRowId, true));
+$publicNamesBefore = array_column(funding_supporters_public(1000), 'display_name');
+$t->check('funding_supporters_public includes the public row before the refund flip',
+    in_array('Public Refund Test', $publicNamesBefore, true));
+db_exec('UPDATE supporters SET refunded = 1 WHERE provider_payment_id = ?', [$publicPayId]);
+$publicNamesAfter = array_column(funding_supporters_public(1000), 'display_name');
+$t->check('funding_supporters_public excludes the row after the refund flip',
+    !in_array('Public Refund Test', $publicNamesAfter, true));
+
+// --- Token normalization test ---
+// funding_record_supporter must replace a non-canonical delete_token with a
+// fresh canonical one, so the plaintext the caller supplied can never be
+// used to delete the row. A canonical 64-char hex token, by contrast, is
+// preserved and deletes successfully. (Asserting only that the stored hash
+// is hex would be vacuous: hash('sha256', ...) always yields 64-char hex.)
+
+$canonicalToken = bin2hex(random_bytes(32));
+$canonicalRowId = funding_record_supporter([
+    'display_name' => 'Canonical Token Test',
+    'email'        => '',
+    'amount_paise' => 100,
+    'currency'     => 'INR',
+    'source'       => 'manual',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => $canonicalToken,
+]);
+$t->check('funding_record_supporter (canonical token row) returns a positive int id',
+    is_int($canonicalRowId) && $canonicalRowId > 0, 'got ' . var_export($canonicalRowId, true));
+$t->check('funding_delete_by_token with the exact canonical token deletes the row',
+    funding_delete_by_token($canonicalToken) === true);
+
+$weirdTokenRowId = funding_record_supporter([
+    'display_name' => 'Weird Token Test',
+    'email'        => '',
+    'amount_paise' => 100,
+    'currency'     => 'INR',
+    'source'       => 'manual',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => 'weird-token',
+]);
+$t->check('funding_record_supporter (weird token row) returns a positive int id',
+    is_int($weirdTokenRowId) && $weirdTokenRowId > 0, 'got ' . var_export($weirdTokenRowId, true));
+
+// The weird plaintext was replaced during normalization, so it must NOT
+// delete the row — proving the stored hash corresponds to a different,
+// canonical token rather than to 'weird-token'.
+$t->check('funding_delete_by_token with the original weird token returns false (token was replaced)',
+    funding_delete_by_token('weird-token') === false);
+
+// --- Webhook classification tests (behavioral) ---
+// Razorpay's payment.captured payload contains ONLY the payment entity
+// (no order entity, no receipt field). Classification is done by looking
+// up the payment's order_id in the local payment_orders table. These
+// tests exercise funding_classify_payment() directly with realistic
+// Razorpay fixtures.
+$t->group('funding: webhook payment classification');
+
+// payment_orders / payment_refunds tables must exist (schema.sql).
+$poTable = db_row("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payment_orders'");
+$t->check('payment_orders table exists', $poTable !== null);
+$prTable = db_row("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payment_refunds'");
+$t->check('payment_refunds table exists', $prTable !== null);
+
+// Seed a donation order and an unlock order.
+db_exec(
+    'INSERT INTO payment_orders (order_id, purpose, amount_paise, receipt, email) VALUES (?, ?, ?, ?, ?)',
+    ['order_donate_001', 'donation', 10000, 'donate_test_001', 'donor@example.com']
+);
+db_exec(
+    'INSERT INTO payment_orders (order_id, purpose, amount_paise, receipt, email) VALUES (?, ?, ?, ?, ?)',
+    ['order_unlock_001', 'unlock', 10000, 'unlock_test_001', null]
+);
+
+// Realistic Razorpay payment.captured payment entity (no order entity).
+$donationPayment = [
+    'id'        => 'pay_test_donate_001',
+    'entity'    => 'payment',
+    'amount'    => 10000,
+    'currency'  => 'INR',
+    'status'    => 'captured',
+    'order_id'  => 'order_donate_001',
+    'method'    => 'card',
+    'email'     => 'donor@example.com',
+    'name'      => 'Test Donor',
+    'description' => 'Donation',
+    'created_at' => 1734300000,
+];
+$classifyDonation = funding_classify_payment($donationPayment);
+$t->check('funding_classify_payment: known donation order → record',
+    $classifyDonation['action'] === 'record' && $classifyDonation['reason'] === 'donation',
+    'got ' . var_export($classifyDonation, true));
+
+$unlockPayment = $donationPayment;
+$unlockPayment['id'] = 'pay_test_unlock_001';
+$unlockPayment['order_id'] = 'order_unlock_001';
+$classifyUnlock = funding_classify_payment($unlockPayment);
+$t->check('funding_classify_payment: known unlock order → skip (not_donation)',
+    $classifyUnlock['action'] === 'skip' && $classifyUnlock['reason'] === 'not_donation',
+    'got ' . var_export($classifyUnlock, true));
+
+$unknownPayment = $donationPayment;
+$unknownPayment['id'] = 'pay_test_unknown_001';
+$unknownPayment['order_id'] = 'order_does_not_exist';
+$classifyUnknown = funding_classify_payment($unknownPayment);
+$t->check('funding_classify_payment: unknown order_id → skip (unknown_order)',
+    $classifyUnknown['action'] === 'skip' && $classifyUnknown['reason'] === 'unknown_order',
+    'got ' . var_export($classifyUnknown, true));
+
+$noOrderPayment = $donationPayment;
+$noOrderPayment['id'] = 'pay_test_noorder_001';
+unset($noOrderPayment['order_id']);
+$classifyNoOrder = funding_classify_payment($noOrderPayment);
+$t->check('funding_classify_payment: missing order_id → skip (unknown_order)',
+    $classifyNoOrder['action'] === 'skip' && $classifyNoOrder['reason'] === 'unknown_order',
+    'got ' . var_export($classifyNoOrder, true));
+
+// --- Refund effect tests (behavioral) ---
+$t->group('funding: refund effect');
+
+$effectFull = funding_refund_effect(10000, 10000, 10000);
+$t->check('funding_refund_effect: refund >= payment → full, new_amount 0',
+    $effectFull['full'] === true && $effectFull['new_amount'] === 0,
+    'got ' . var_export($effectFull, true));
+
+$effectPartial = funding_refund_effect(3000, 10000, 10000);
+$t->check('funding_refund_effect: refund < payment and < stored → partial, new_amount = stored - refund',
+    $effectPartial['full'] === false && $effectPartial['new_amount'] === 7000,
+    'got ' . var_export($effectPartial, true));
+
+$effectStoredFull = funding_refund_effect(5000, 10000, 5000);
+$t->check('funding_refund_effect: refund >= stored → full, new_amount 0',
+    $effectStoredFull['full'] === true && $effectStoredFull['new_amount'] === 0,
+    'got ' . var_export($effectStoredFull, true));
+
+$effectZero = funding_refund_effect(0, 10000, 10000);
+$t->check('funding_refund_effect: refund 0 → full, new_amount 0 (fail-safe)',
+    $effectZero['full'] === true && $effectZero['new_amount'] === 0,
+    'got ' . var_export($effectZero, true));
+
+// --- payment_refunds idempotency ---
+$t->group('funding: payment_refunds idempotency');
+
+$refundInsert1 = db_exec(
+    'INSERT OR IGNORE INTO payment_refunds (refund_id, payment_id, amount_paise) VALUES (?, ?, ?)',
+    ['rfnd_test_001', 'pay_test_donate_001', 3000]
+);
+$t->check('payment_refunds: first insert of refund_id succeeds', $refundInsert1 === 1, 'got ' . $refundInsert1);
+
+$refundInsert2 = db_exec(
+    'INSERT OR IGNORE INTO payment_refunds (refund_id, payment_id, amount_paise) VALUES (?, ?, ?)',
+    ['rfnd_test_001', 'pay_test_donate_001', 3000]
+);
+$t->check('payment_refunds: duplicate refund_id insert is ignored (idempotent)', $refundInsert2 === 0, 'got ' . $refundInsert2);
+
+// --- Webhook source sanity (static) ---
+// The handler must use refund.processed (not the non-existent
+// payment.refunded) and must classify via payment_orders lookup.
+$webhookSource = (string) file_get_contents($root . '/api/donation_webhook.php');
+$t->check('donation_webhook handles refund.processed event',
+    strpos($webhookSource, "'refund.processed'") !== false);
+$t->check('donation_webhook does not handle the non-existent payment.refunded event',
+    strpos($webhookSource, "'payment.refunded'") === false);
+$t->check('donation_webhook classifies via funding_classify_payment',
+    strpos($webhookSource, 'funding_classify_payment') !== false);
+$t->check('donation_webhook does not read receipt from a payload order entity',
+    strpos($webhookSource, "payload']['order']['entity") === false);
+
+// --- verify-payment source sanity (static) ---
+// The endpoint must cross-check the fetched payment's order_id and amount
+// against the stored order before issuing an access code.
+$verifySource = (string) file_get_contents($root . '/api/verify-payment.php');
+$t->check('verify-payment cross-checks the fetched payment order_id',
+    strpos($verifySource, "\$payment['order_id']") !== false);
+$t->check('verify-payment checks the fetched payment amount against the stored order',
+    strpos($verifySource, "\$storedOrder['amount_paise']") !== false);
+
 $t->check('json_decode of invalid string returns null (premise of 400 fix)',
     json_decode('not-valid-json', true) === null);
+
+// --- funding_stats cache-control test (static) ---
+// json_response() calls exit, so verify the header contract by inspecting
+// source: funding_stats must pass 'public, max-age=30' to json_response()
+// (not a standalone header() that json_response would clobber), and
+// helpers.php must keep the no-store default for all other callers.
+$fundingStatsSource = (string) file_get_contents($root . '/api/funding_stats.php');
+$helpersSource = (string) file_get_contents($root . '/includes/helpers.php');
+$t->check('funding_stats passes public cache-control to json_response',
+    strpos($fundingStatsSource, "'public, max-age=30'") !== false
+    || strpos($fundingStatsSource, '"public, max-age=30"') !== false);
+$t->check('funding_stats does not set a standalone Cache-Control header',
+    strpos($fundingStatsSource, "header('Cache-Control:") === false
+    && strpos($fundingStatsSource, 'header("Cache-Control:') === false);
+$t->check('funding_stats uses require_method(GET)',
+    strpos($fundingStatsSource, "require_method('GET')") !== false
+    || strpos($fundingStatsSource, 'require_method("GET")') !== false);
+$t->check('helpers.php keeps the no-store default cache-control',
+    strpos($helpersSource, 'no-store, no-cache, must-revalidate') !== false);
+$t->check('json_response accepts an optional cache-control parameter',
+    strpos($helpersSource, '$cacheControl') !== false);
 
 $failed = count($t->failures);
 $total = $t->passed + $failed;

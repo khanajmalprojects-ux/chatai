@@ -1,0 +1,9 @@
+-- chataiopensource migration: 20261216_funding_refunded.sql
+--
+-- Adds supporters.refunded to databases that already applied
+-- 20261216_funding.sql before the column was added to its CREATE TABLE.
+-- The column itself is added by the .php half (SQLite has no
+-- ALTER TABLE ... ADD COLUMN IF NOT EXISTS); this half is intentionally
+-- a no-op so the migration runner records the pair as applied.
+--
+-- Apply with: php migrate.php

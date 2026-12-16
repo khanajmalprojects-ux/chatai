@@ -688,6 +688,7 @@ CREATE TABLE IF NOT EXISTS supporters (
     provider_payment_id TEXT,
     source TEXT NOT NULL DEFAULT 'manual',
     public_ok INTEGER NOT NULL DEFAULT 0,
+    refunded INTEGER NOT NULL DEFAULT 0,
     consent_at DATETIME,
     delete_token TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -698,3 +699,30 @@ CREATE INDEX IF NOT EXISTS idx_supporters_public ON supporters(public_ok, create
 CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_source_payment
     ON supporters(source, provider_payment_id)
     WHERE provider_payment_id IS NOT NULL;
+
+-- Payment orders: local tracking of Razorpay orders created via
+-- api/create-order.php. Razorpay's payment.captured webhook contains
+-- only the payment entity (no order entity, no receipt); the payment
+-- entity carries order_id, which joins to this table for classification.
+CREATE TABLE IF NOT EXISTS payment_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL UNIQUE,
+    purpose TEXT NOT NULL DEFAULT 'donation',
+    amount_paise INTEGER NOT NULL DEFAULT 0,
+    receipt TEXT,
+    email TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_orders_order ON payment_orders(order_id);
+
+-- Payment refunds: idempotency guard for refund.processed webhooks.
+-- The UNIQUE constraint on refund_id prevents double-subtraction when
+-- Razorpay redelivers the same webhook.
+CREATE TABLE IF NOT EXISTS payment_refunds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    refund_id TEXT NOT NULL UNIQUE,
+    payment_id TEXT NOT NULL,
+    amount_paise INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

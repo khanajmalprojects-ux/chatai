@@ -35,11 +35,11 @@
         });
     }
 
-    function createOrder(amount) {
+    function createOrder(amount, email) {
         return fetch('api/create-order.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount: amount })
+            body: JSON.stringify({ amount: amount, email: email || '' })
         }).then(function (r) {
             return r.json().then(function (j) {
                 if (!r.ok || !j.ok) {
@@ -109,7 +109,7 @@
         btn.textContent = 'Starting…';
 
         loadCheckout()
-            .then(function () { return createOrder(amount); })
+            .then(function () { return createOrder(amount, email); })
             .then(function (order) {
                 var rzp = new Razorpay({
                     key: keyId,

@@ -20,12 +20,12 @@ if (!function_exists('is_api_request')) {
 
 if (!function_exists('json_response')) {
     /** Emit a JSON response and stop. */
-    function json_response(array $payload, int $status = 200): never
+    function json_response(array $payload, int $status = 200, ?string $cacheControl = null): never
     {
         if (!headers_sent()) {
             http_response_code($status);
             header('Content-Type: application/json; charset=utf-8');
-            header('Cache-Control: no-store, no-cache, must-revalidate');
+            header('Cache-Control: ' . ($cacheControl ?? 'no-store, no-cache, must-revalidate'));
             header('X-Content-Type-Options: nosniff');
         }
         echo json_encode(
@@ -42,9 +42,9 @@ if (!function_exists('jsonResponse')) {
      * camelCase at one point; every call site passes (array, int) so the
      * signatures are compatible.
      */
-    function jsonResponse(array $payload, int $status = 200): never
+    function jsonResponse(array $payload, int $status = 200, ?string $cacheControl = null): never
     {
-        json_response($payload, $status);
+        json_response($payload, $status, $cacheControl);
     }
 }
 

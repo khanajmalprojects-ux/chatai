@@ -2,15 +2,31 @@
 declare(strict_types=1);
 
 /**
- * Razorpay payment.captured webhook receiver.
+ * Razorpay payment webhook receiver.
  *
  * Razorpay signs the raw request body with HMAC-SHA256 using the webhook
  * secret configured on the dashboard and sends the hex digest in the
  * X-Razorpay-Signature header. The signature is verified against
- * RAZORPAY_WEBHOOK_SECRET before the JSON is even decoded, and a
- * supporter row is recorded idempotently: the raw payment id is stored
- * in provider_payment_id, so a redelivery of the same event finds the
- * existing row and returns 200 without double-counting.
+ * RAZORPAY_WEBHOOK_SECRET before the JSON is even decoded.
+ *
+ * Event handling:
+ * - payment.captured: records a supporter row idempotently (raw payment id
+ *   stored in provider_payment_id, so a redelivery finds the existing row
+ *   and returns 200 without double-counting). Razorpay's payment.captured
+ *   payload contains ONLY the payment entity — there is no order entity
+ *   and the payment entity has no receipt field. Classification is done
+ *   by looking up the payment's order_id in the local payment_orders
+ *   table (populated by api/create-order.php). Only orders with
+ *   purpose='donation' produce a supporter row; unknown orders and
+ *   non-donation purposes are skipped.
+ * - refund.processed: adjusts the matching supporter row so it stops
+ *   counting the refunded amount in funding_stats(). A full refund flips
+ *   `refunded = 1`; a partial refund subtracts the refund amount from
+ *   `amount_paise` and leaves `refunded = 0`. Idempotent via the
+ *   payment_refunds table (UNIQUE refund_id). If no row matches, returns ignored.
+ * - payment.failed: no-op — a failed payment never produced a captured row,
+ *   so there is nothing to exclude. Returns ignored.
+ * - all other events: returns ignored (200 so Razorpay does not retry).
  */
 
 require_once __DIR__ . '/../includes/env.php';
@@ -51,10 +67,84 @@ if (!is_array($event)) {
     // Malformed or non-object JSON — not a known event type.
     json_response(['ok' => false, 'error' => 'Invalid or non-object JSON payload.'], 400);
 }
-if (($event['event'] ?? '') !== 'payment.captured') {
-    // Known event types other than payment.captured (e.g. payment.created,
-    // order.allocated) get a 200 so Razorpay does not retry them forever.
-    json_response(['ok' => true, 'ignored' => true]);
+$eventType = $event['event'] ?? '';
+
+switch ($eventType) {
+    case 'payment.captured':
+        // fall through to the order-lookup-gated supporter recording below
+        break;
+    case 'refund.processed':
+        // A refunded payment must stop counting the refunded amount in
+        // funding stats. Razorpay fires this event for partial refunds too,
+        // so compare the refund amount (payload.refund.entity.amount)
+        // against the payment amount: a full refund flips refunded = 1, a
+        // partial refund subtracts from amount_paise and leaves refunded = 0.
+        // If nothing matches, there's nothing to do.
+        //
+        // Idempotency: the refund entity's id is recorded in payment_refunds
+        // BEFORE the amount change is applied. The UNIQUE constraint on
+        // refund_id means a redelivery of the same webhook fails the insert
+        // and returns 200 without subtracting the amount a second time.
+        $refundEntity = (array) (($event['payload']['payment']['entity'] ?? []));
+        $refundPaymentId = trim((string) ($refundEntity['id'] ?? ''));
+        $refundEntityArr = (array) (($event['payload']['refund']['entity'] ?? []));
+        $refundId = trim((string) ($refundEntityArr['id'] ?? ''));
+        $refundAmount = (int) ($refundEntityArr['amount'] ?? 0);
+        $paymentAmount = (int) ($refundEntity['amount'] ?? 0);
+        if ($refundPaymentId !== '') {
+            $row = db_row(
+                "SELECT id, amount_paise FROM supporters WHERE source = 'razorpay' AND provider_payment_id = ? LIMIT 1",
+                [$refundPaymentId]
+            );
+            if ($row !== null) {
+                // Record the refund id first. A duplicate insert means this
+                // refund was already processed — return 200 without touching
+                // the supporter amount again.
+                $alreadyProcessed = false;
+                if ($refundId !== '') {
+                    try {
+                        $refundStmt = db()->prepare(
+                            'INSERT OR IGNORE INTO payment_refunds (refund_id, payment_id, amount_paise) VALUES (?, ?, ?)'
+                        );
+                        $refundStmt->execute([$refundId, $refundPaymentId, $refundAmount]);
+                        $alreadyProcessed = (int) $refundStmt->rowCount() === 0;
+                    } catch (Throwable) {
+                        // The refunds table may not exist yet (unmigrated DB).
+                        // Fall through and apply the refund once.
+                        $alreadyProcessed = false;
+                    }
+                }
+                if ($alreadyProcessed) {
+                    json_response(['ok' => true, 'refunded' => true, 'duplicate' => true]);
+                }
+                $storedAmount = (int) $row['amount_paise'];
+                $effect = funding_refund_effect($refundAmount, $paymentAmount, $storedAmount);
+                if ($effect['full']) {
+                    // Full refund (or a refund that covers everything left):
+                    // exclude the row entirely and clamp the amount to 0.
+                    db_exec(
+                        'UPDATE supporters SET refunded = 1, amount_paise = 0 WHERE id = ?',
+                        [(int) $row['id']]
+                    );
+                } else {
+                    // Partial refund: subtract only the refunded amount.
+                    db_exec(
+                        'UPDATE supporters SET amount_paise = amount_paise - ? WHERE id = ?',
+                        [$refundAmount, (int) $row['id']]
+                    );
+                }
+                json_response(['ok' => true, 'refunded' => true]);
+            }
+        }
+        json_response(['ok' => true, 'ignored' => true]);
+    case 'payment.failed':
+        // A failed payment never produced a captured row, so there is
+        // nothing to exclude. No supporter row is created or modified.
+        json_response(['ok' => true, 'ignored' => true]);
+    default:
+        // Known event types other than payment.captured (e.g. payment.created,
+        // order.allocated) get a 200 so Razorpay does not retry them forever.
+        json_response(['ok' => true, 'ignored' => true]);
 }
 
 $entity = (array) (($event['payload']['payment']['entity'] ?? []));
@@ -67,6 +157,23 @@ $currency   = trim((string) ($entity['currency'] ?? 'INR')) ?: 'INR';
 
 if ($paymentId === '') {
     json_response(['ok' => false, 'error' => 'Payment entity is missing an id.'], 400);
+}
+
+// Classification gate: Razorpay's payment.captured payload contains ONLY
+// the payment entity — there is no order entity and the payment entity
+// has no receipt field. The payment entity carries order_id, which joins
+// to the local payment_orders table (populated by api/create-order.php).
+// Only orders with purpose='donation' produce a supporter row; unknown
+// orders and non-donation purposes are skipped.
+$classification = funding_classify_payment($entity);
+if ($classification['action'] !== 'record') {
+    json_response(['ok' => true, 'ignored' => true]);
+}
+$order = $classification['order'];
+
+// Fall back to the stored order email when the payment entity has none.
+if ($email === '') {
+    $email = trim((string) ($order['email'] ?? ''));
 }
 
 // Idempotency: the unique index idx_supporters_source_payment

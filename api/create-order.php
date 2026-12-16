@@ -11,6 +11,7 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/db.php';
 
 require_method('POST');
 
@@ -51,6 +52,11 @@ if ($receipt === '') {
     $receipt = 'donate_' . gmdate('YmdHis') . '_' . bin2hex(random_bytes(3));
 }
 
+$email = trim((string) ($data['email'] ?? ''));
+if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    $email = '';
+}
+
 $payload = json_encode([
     'amount'   => $amount,
     'currency' => $currency,
@@ -83,6 +89,28 @@ if ($status < 200 || $status >= 300) {
 $order = json_decode((string) $response, true);
 if (!is_array($order) || empty($order['id']) || !isset($order['amount'])) {
     json_error('Unexpected response from the payment provider.', 502);
+}
+
+// Record the order locally so the webhook can classify the payment by
+// order_id lookup (Razorpay's payment.captured payload has no order
+// entity or receipt). Best-effort: a DB failure must not break order
+// creation — the client still gets the order to complete checkout.
+try {
+    db_exec(
+        'INSERT OR IGNORE INTO payment_orders (order_id, purpose, amount_paise, receipt, email) VALUES (?, ?, ?, ?, ?)',
+        [
+            (string) $order['id'],
+            'donation',
+            (int) $order['amount'],
+            $receipt,
+            $email !== '' ? $email : null,
+        ]
+    );
+} catch (Throwable $e) {
+    // Order creation already succeeded at Razorpay, so the client still gets
+    // the order. But the webhook will skip this payment and verify-payment
+    // will refuse the code, so the failure must not be silent.
+    error_log('create-order: payment_orders insert failed: ' . $e->getMessage());
 }
 
 json_ok([

@@ -70,7 +70,16 @@ if (!function_exists('funding_record_supporter')) {
         $deleteToken     = trim((string) ($data['delete_token'] ?? ''));
         $providerPayId  = trim((string) ($data['provider_payment_id'] ?? ''));
 
-        if ($deleteToken === '') {
+        // Normalize the delete token: the API endpoint (api/supporter_delete.php)
+        // validates tokens against /^[0-9a-f]{64}$/ before calling the funding
+        // layer, so we must ensure that any token we store (hashed) matches
+        // that format. A caller that passes a non-empty token that is not 64
+        // lowercase hex chars would otherwise cause the endpoint to reject it
+        // with 400 even though the funding layer would have stored it fine.
+        // The fix: only keep a caller-provided token that already passes the
+        // endpoint regex; otherwise generate a fresh canonical token.
+        $canonicallyValid = preg_match('/^[0-9a-f]{64}$/', $deleteToken) === 1;
+        if ($deleteToken === '' || !$canonicallyValid) {
             $deleteToken = bin2hex(random_bytes(32));
         }
 
@@ -154,7 +163,7 @@ if (!function_exists('funding_supporters_public')) {
         $rows = db_all(
             'SELECT display_name, amount_paise, currency, source, created_at
              FROM supporters
-             WHERE public_ok = 1
+             WHERE public_ok = 1 AND refunded = 0 AND amount_paise > 0
              ORDER BY created_at DESC, id DESC
              LIMIT ?',
             [$limit]
@@ -202,7 +211,9 @@ if (!function_exists('funding_stats')) {
         $supportersCount = 0;
 
         try {
-            $row = db_row('SELECT COALESCE(SUM(amount_paise), 0) AS total, COUNT(*) AS n FROM supporters');
+            $row = db_row(
+                'SELECT COALESCE(SUM(amount_paise), 0) AS total, COUNT(*) AS n FROM supporters WHERE refunded = 0'
+            );
             if ($row !== null) {
                 $raisedPaise     = (int) $row['total'];
                 $supportersCount = (int) $row['n'];
@@ -231,6 +242,74 @@ if (!function_exists('funding_stats')) {
             'calls_today'      => $callsToday,
             'supporters_count' => $supportersCount,
         ];
+    }
+}
+
+if (!function_exists('funding_classify_payment')) {
+    /**
+     * Classify a Razorpay payment entity for the webhook.
+     *
+     * Razorpay's payment.captured payload contains ONLY the payment
+     * entity — there is no order entity and the payment entity has no
+     * receipt field. The payment entity carries order_id, which joins
+     * to the local payment_orders table (populated by api/create-order.php).
+     *
+     * Returns:
+     *   ['action' => 'record', 'order' => array, 'reason' => 'donation']
+     *     — known order with purpose='donation'; record a supporter row.
+     *   ['action' => 'skip', 'order' => null, 'reason' => 'unknown_order']
+     *     — order_id not found in payment_orders; not created by this app.
+     *   ['action' => 'skip', 'order' => array, 'reason' => 'not_donation']
+     *     — known order but purpose != 'donation' (e.g. 'unlock').
+     *
+     * @param array<string,mixed> $paymentEntity The payload.payment.entity array.
+     * @return array{action:string,order:?array,reason:string}
+     */
+    function funding_classify_payment(array $paymentEntity): array
+    {
+        $orderId = trim((string) ($paymentEntity['order_id'] ?? ''));
+        if ($orderId === '') {
+            return ['action' => 'skip', 'order' => null, 'reason' => 'unknown_order'];
+        }
+
+        $order = db_row(
+            'SELECT order_id, purpose, amount_paise, receipt, email FROM payment_orders WHERE order_id = ? LIMIT 1',
+            [$orderId]
+        );
+        if ($order === null) {
+            return ['action' => 'skip', 'order' => null, 'reason' => 'unknown_order'];
+        }
+
+        if ((string) ($order['purpose'] ?? '') !== 'donation') {
+            return ['action' => 'skip', 'order' => $order, 'reason' => 'not_donation'];
+        }
+
+        return ['action' => 'record', 'order' => $order, 'reason' => 'donation'];
+    }
+}
+
+if (!function_exists('funding_refund_effect')) {
+    /**
+     * Decide the effect of a refund on a supporter row.
+     *
+     * Pure function — no DB access. The webhook calls this with the
+     * refund amount, the original payment amount, and the currently
+     * stored supporter amount.
+     *
+     * Rules (fail-safe toward full refund):
+     *   - refund <= 0          → full (new_amount 0)
+     *   - refund >= payment    → full (new_amount 0)
+     *   - refund >= stored     → full (new_amount 0)
+     *   - otherwise            → partial (new_amount = stored - refund)
+     *
+     * @return array{full:bool,new_amount:int}
+     */
+    function funding_refund_effect(int $refundAmount, int $paymentAmount, int $storedAmount): array
+    {
+        if ($refundAmount <= 0 || $refundAmount >= $paymentAmount || $refundAmount >= $storedAmount) {
+            return ['full' => true, 'new_amount' => 0];
+        }
+        return ['full' => false, 'new_amount' => $storedAmount - $refundAmount];
     }
 }
 
