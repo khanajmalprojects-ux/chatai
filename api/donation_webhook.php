@@ -8,8 +8,8 @@ declare(strict_types=1);
  * secret configured on the dashboard and sends the hex digest in the
  * X-Razorpay-Signature header. The signature is verified against
  * RAZORPAY_WEBHOOK_SECRET before the JSON is even decoded, and a
- * supporter row is recorded idempotently: the SHA-256 of the payment id
- * is the delete_token, so a redelivery of the same event finds the
+ * supporter row is recorded idempotently: the raw payment id is stored
+ * in provider_payment_id, so a redelivery of the same event finds the
  * existing row and returns 200 without double-counting.
  */
 
@@ -69,33 +69,33 @@ if ($paymentId === '') {
     json_response(['ok' => false, 'error' => 'Payment entity is missing an id.'], 400);
 }
 
-// Idempotency: the unique index idx_supporters_source_delete
-// (source, delete_token WHERE delete_token IS NOT NULL) is the authoritative
-// guard. INSERT-then-check-pattern: if the constraint fires, no row is
-// created and changes() === 0; re-SELECT confirms the existing row.
-$deleteHash = hash('sha256', $paymentId);
-
+// Idempotency: the unique index idx_supporters_source_payment
+// (source, provider_payment_id WHERE provider_payment_id IS NOT NULL) is
+// the authoritative guard. INSERT-then-check-pattern: if the constraint
+// fires, no row is created and changes() === 0; re-SELECT confirms the
+// existing row.
 $pdo = db();
 $stmt = $pdo->prepare(
     "INSERT OR IGNORE INTO supporters
-        (display_name, email, amount_paise, currency, source, public_ok, consent_at, delete_token)
-     VALUES (?, ?, ?, ?, 'razorpay', 0, ?, ?)"
+        (display_name, email, amount_paise, currency, provider_payment_id, source, public_ok, consent_at, delete_token)
+     VALUES (?, ?, ?, ?, ?, 'razorpay', 0, ?, ?)"
 );
 $stmt->execute([
     $name !== '' ? $name : $email,
     $email !== '' ? $email : null,
     $amountPaise,
     $currency,
+    $paymentId,
     gmdate('Y-m-d\TH:i:s\Z'),
-    $deleteHash,
+    null,
 ]);
 
 $changes = (int) $stmt->rowCount();
 if ($changes === 0) {
     // The unique constraint fired — the row already exists.
     $row = db_row(
-        "SELECT id FROM supporters WHERE source = 'razorpay' AND delete_token = ?",
-        [$deleteHash]
+        "SELECT id FROM supporters WHERE source = 'razorpay' AND provider_payment_id = ?",
+        [$paymentId]
     );
     json_response([
         'ok'         => true,

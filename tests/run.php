@@ -2080,8 +2080,8 @@ $t->check('each funding tier has label and paise keys', array_reduce($tiers, fun
     return $carry && array_key_exists('label', $tier) && array_key_exists('paise', $tier);
 }, true));
 
-// Deduplication: a second call with the same (source, delete_token) must
-// return the same row id, not create a duplicate.
+// Deduplication: a second call with the same delete_token (and no
+// provider_payment_id) must return the same row id, not create a duplicate.
 $dupId = funding_record_supporter([
     'display_name' => 'Test Supporter',
     'email'        => 'test@example.com',
@@ -2096,6 +2096,41 @@ $t->check(
     'funding_record_supporter dedupes on identical (source, delete_token)',
     $dupId === $supporterId,
     'expected same id ' . $supporterId . ' but got ' . var_export($dupId, true)
+);
+
+// Provider idempotency: two calls with the same provider_payment_id but
+// different delete_tokens must resolve to the same row.
+$payIdA  = 'pay_test_001';
+$tokOne  = bin2hex(random_bytes(32));
+$tokTwo  = bin2hex(random_bytes(32));
+$firstPay = funding_record_supporter([
+    'display_name' => 'Pay Test',
+    'email'        => 'pay@example.com',
+    'amount_paise' => 1000,
+    'currency'     => 'INR',
+    'source'       => 'razorpay',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token'         => $tokOne,
+    'provider_payment_id'  => $payIdA,
+]);
+$secondPay = funding_record_supporter([
+    'display_name' => 'Pay Test',
+    'email'        => 'pay@example.com',
+    'amount_paise' => 1000,
+    'currency'     => 'INR',
+    'source'       => 'razorpay',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token'         => $tokTwo,
+    'provider_payment_id'  => $payIdA,
+]);
+$t->check('funding_record_supporter (provider_payment_id row) returns a positive int id',
+    is_int($firstPay) && $firstPay > 0, 'got ' . var_export($firstPay, true));
+$t->check(
+    'funding_record_supporter is idempotent on provider_payment_id (different delete_token still same id)',
+    $secondPay === $firstPay,
+    'expected same id ' . var_export($firstPay, true) . ' but got ' . var_export($secondPay, true)
 );
 
 // Delete-by-token: a valid token deletes exactly one row; a second call

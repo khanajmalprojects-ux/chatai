@@ -39,29 +39,36 @@ if (!function_exists('funding_record_supporter')) {
      * Insert a supporter row. Returns the row id.
      *
      * Accepts keys: display_name, email, amount_paise, currency, source,
-     * public_ok, consent_at, delete_token. A blank email is stored as NULL.
-     * An empty delete_token triggers generation of a random 64-char hex token.
+     * public_ok, consent_at, delete_token, provider_payment_id. A blank
+     * email is stored as NULL. An empty delete_token triggers generation
+     * of a random 64-char hex token. provider_payment_id is optional
+     * (nullable string): the raw provider payment ID, used as the
+     * idempotency key for provider-sourced rows.
      *
-     * The DB unique constraint idx_supporters_source_delete
-     * (source, delete_token WHERE delete_token IS NOT NULL) is the
-     * authoritative guard against duplicate delivery. The SELECT fast path
-     * below is best-effort only — the real guarantee comes from the
-     * INSERT-then-check-rowCount pattern; if rowCount() === 0 the constraint
-     * fired and the existing row's id is returned instead of a new one.
+     * Idempotency: when provider_payment_id is a non-empty string, the DB
+     * unique constraint idx_supporters_source_payment
+     * (source, provider_payment_id WHERE provider_payment_id IS NOT NULL)
+     * is the authoritative guard against duplicate delivery. The SELECT
+     * fast path below is best-effort only — the real guarantee comes from
+     * the INSERT-then-check-rowCount pattern; if rowCount() === 0 the
+     * constraint fired and the existing row's id is returned instead of a
+     * new one. For rows without a provider_payment_id (manual entries),
+     * dedup falls back to the (source, delete_token) check.
      *
      * @param array<string,mixed> $data
      * @return int The existing or new supporter row id (never 0 / false).
      */
     function funding_record_supporter(array $data): int
     {
-        $displayName = trim((string) ($data['display_name'] ?? ''));
-        $email       = trim((string) ($data['email'] ?? ''));
-        $paise       = (int) ($data['amount_paise'] ?? 0);
-        $currency    = trim((string) ($data['currency'] ?? 'INR')) ?: 'INR';
-        $source      = trim((string) ($data['source'] ?? 'manual')) ?: 'manual';
-        $publicOk    = (int) ($data['public_ok'] ?? 0) === 1 ? 1 : 0;
-        $consentAt   = $data['consent_at'] ?? null;
-        $deleteToken = trim((string) ($data['delete_token'] ?? ''));
+        $displayName     = trim((string) ($data['display_name'] ?? ''));
+        $email           = trim((string) ($data['email'] ?? ''));
+        $paise           = (int) ($data['amount_paise'] ?? 0);
+        $currency        = trim((string) ($data['currency'] ?? 'INR')) ?: 'INR';
+        $source          = trim((string) ($data['source'] ?? 'manual')) ?: 'manual';
+        $publicOk        = (int) ($data['public_ok'] ?? 0) === 1 ? 1 : 0;
+        $consentAt       = $data['consent_at'] ?? null;
+        $deleteToken     = trim((string) ($data['delete_token'] ?? ''));
+        $providerPayId  = trim((string) ($data['provider_payment_id'] ?? ''));
 
         if ($deleteToken === '') {
             $deleteToken = bin2hex(random_bytes(32));
@@ -76,24 +83,34 @@ if (!function_exists('funding_record_supporter')) {
         // Fast path: skip the INSERT entirely when the row is already there.
         // This is best-effort — two concurrent callers can both miss here,
         // but the DB unique constraint catches the race on the second INSERT.
-        $existing = db_row(
-            'SELECT id FROM supporters WHERE source = ? AND delete_token = ? LIMIT 1',
-            [$source, $deleteHash]
-        );
+        // Provider-sourced rows dedupe on the raw payment ID; manual rows
+        // fall back to the delete_token hash.
+        if ($providerPayId !== '') {
+            $existing = db_row(
+                'SELECT id FROM supporters WHERE source = ? AND provider_payment_id = ? LIMIT 1',
+                [$source, $providerPayId]
+            );
+        } else {
+            $existing = db_row(
+                'SELECT id FROM supporters WHERE source = ? AND delete_token = ? LIMIT 1',
+                [$source, $deleteHash]
+            );
+        }
         if ($existing !== null) {
             return (int) $existing['id'];
         }
 
         $stmt = $pdo->prepare(
             'INSERT OR IGNORE INTO supporters
-                (display_name, email, amount_paise, currency, source, public_ok, consent_at, delete_token)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                (display_name, email, amount_paise, currency, provider_payment_id, source, public_ok, consent_at, delete_token)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $displayName,
             $email !== '' ? $email : null,
             $paise,
             $currency,
+            $providerPayId !== '' ? $providerPayId : null,
             $source,
             $publicOk,
             $consentAt,
@@ -109,10 +126,17 @@ if (!function_exists('funding_record_supporter')) {
 
         // $changes === 0: the unique constraint fired (a concurrent insert
         // won the race). Re-SELECT by the unique key to get the existing id.
-        $row = db_row(
-            'SELECT id FROM supporters WHERE source = ? AND delete_token = ? LIMIT 1',
-            [$source, $deleteHash]
-        );
+        if ($providerPayId !== '') {
+            $row = db_row(
+                'SELECT id FROM supporters WHERE source = ? AND provider_payment_id = ? LIMIT 1',
+                [$source, $providerPayId]
+            );
+        } else {
+            $row = db_row(
+                'SELECT id FROM supporters WHERE source = ? AND delete_token = ? LIMIT 1',
+                [$source, $deleteHash]
+            );
+        }
         return $row !== null ? (int) $row['id'] : 0;
     }
 }

@@ -685,6 +685,7 @@ CREATE TABLE IF NOT EXISTS supporters (
     email TEXT,
     amount_paise INTEGER NOT NULL DEFAULT 0,
     currency TEXT NOT NULL DEFAULT 'INR',
+    provider_payment_id TEXT,
     source TEXT NOT NULL DEFAULT 'manual',
     public_ok INTEGER NOT NULL DEFAULT 0,
     consent_at DATETIME,
@@ -694,6 +695,6 @@ CREATE TABLE IF NOT EXISTS supporters (
 
 CREATE INDEX IF NOT EXISTS idx_supporters_public ON supporters(public_ok, created_at);
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_source_delete
-    ON supporters(source, delete_token)
-    WHERE delete_token IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_source_payment
+    ON supporters(source, provider_payment_id)
+    WHERE provider_payment_id IS NOT NULL;
