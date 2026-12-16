@@ -24,6 +24,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     json_response(['ok' => false, 'error' => 'Method not allowed.'], 405);
 }
 
+// Reject oversized bodies before they can be slurped into memory for the HMAC.
+$contentLength = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+if ($contentLength > 1048576) {
+    json_response(['ok' => false, 'error' => 'Request body too large.'], 413);
+}
+
 // The signature is computed over the raw body, so the JSON has to stay
 // untouched until the check passes. request_json() would have already
 // consumed and re-encoded it.
@@ -41,8 +47,13 @@ if ($signature === '' || !hash_equals($expected, $signature)) {
 }
 
 $event = json_decode($rawBody, true);
-if (!is_array($event) || ($event['event'] ?? '') !== 'payment.captured') {
-    // Unknown event types get a 200 so Razorpay does not retry them forever.
+if (!is_array($event)) {
+    // Malformed or non-object JSON — not a known event type.
+    json_response(['ok' => false, 'error' => 'Invalid or non-object JSON payload.'], 400);
+}
+if (($event['event'] ?? '') !== 'payment.captured') {
+    // Known event types other than payment.captured (e.g. payment.created,
+    // order.allocated) get a 200 so Razorpay does not retry them forever.
     json_response(['ok' => true, 'ignored' => true]);
 }
 

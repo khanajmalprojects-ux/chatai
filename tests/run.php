@@ -2098,6 +2098,30 @@ $t->check(
     'expected same id ' . $supporterId . ' but got ' . var_export($dupId, true)
 );
 
+// Delete-by-token: a valid token deletes exactly one row; a second call
+// with the same token finds nothing (row already gone).
+$delToken = bin2hex(random_bytes(32));
+$delId = funding_record_supporter([
+    'display_name' => 'ToDelete',
+    'email'        => '',
+    'amount_paise' => 0,
+    'currency'     => 'INR',
+    'source'       => 'manual',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => $delToken,
+]);
+$t->check('funding_record_supporter (delete-test row) returns a positive int id', is_int($delId) && $delId > 0, 'got ' . var_export($delId, true));
+
+$firstDelete = funding_delete_by_token($delToken);
+$t->check('funding_delete_by_token returns true on first call (row exists)', $firstDelete === true);
+
+$secondDelete = funding_delete_by_token($delToken);
+$t->check('funding_delete_by_token returns false on second call (row already deleted)', $secondDelete === false);
+
+$t->check('json_decode of invalid string returns null (premise of 400 fix)',
+    json_decode('not-valid-json', true) === null);
+
 $failed = count($t->failures);
 $total = $t->passed + $failed;
 echo "\n" . str_repeat('-', 62) . "\n";
