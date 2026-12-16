@@ -6,6 +6,12 @@
  * toast region. Keeping them here means a layout fix only has to happen once.
  */
 
+// env.php is safe to load early: it only parses .env, it never opens a
+// database. shell.php needs it because arena_head() reads CHATAIOPS_SITE_URL
+// for the canonical URL on EVERY page, and the ad tag's own require_once only
+// ran on the pages that opt into ads.
+require_once __DIR__ . '/env.php';
+
 if (!function_exists('arena_escape')) {
     function arena_escape($value): string
     {
@@ -91,11 +97,6 @@ if (!function_exists('arena_ad_tag')) {
      */
     function arena_ad_tag(): string
     {
-        // shell.php is required on its own by pages that never touch the DB
-        // (blog, faq, how-it-works), so env.php is not guaranteed to be loaded
-        // yet. require_once is idempotent, so this costs nothing when the page
-        // already has it.
-        require_once __DIR__ . '/env.php';
         $zone = env('CHATAIOPS_AD_ZONE', '11916272');
         if ($zone === '' || $zone === '0') {
             return '';
