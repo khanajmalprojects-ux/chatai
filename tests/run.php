@@ -1268,7 +1268,6 @@ $t->same('a fenced JSON tool call parses', 'url_fetch',
 $t->check('a plain answer is not parsed as a tool call', parse_tool_call('Just an ordinary answer.') === null);
 $t->check('an unknown tool is refused', parse_tool_call('{"tool":"nope","args":{}}') === null);
 $t->check('a non-JSON tool-looking string is refused', parse_tool_call('tool: web_search') === null);
-
 $calc = tool_execute('calculator', ['expression' => '2+3*4']);
 $t->check('calculator evaluates arithmetic', $calc['ok'] && trim($calc['output']) === '14');
 $calcBad = tool_execute('calculator', ['expression' => '2+__import__("os")']);
@@ -2040,6 +2039,44 @@ $report = rewards_estimate_report($member);
 $t->same('report reflects the member points', 6, $report['points']);
 $t->check('report carries a pool figure', is_int($report['pool_usd_cents']));
 $t->check('report carries a share figure', is_int($report['share_usd_cents']));
+
+/* ------------------------------------------------------------------ *
+ * Voluntary funding rails
+ * ------------------------------------------------------------------ */
+
+$t->group('funding: supporter recording and stats');
+
+require_once $root . '/includes/funding.php';
+
+$token = 'test-' . bin2hex(random_bytes(16));
+$supporterId = funding_record_supporter([
+    'display_name' => 'Test Supporter',
+    'email'        => 'test@example.com',
+    'amount_paise' => 5000,
+    'currency'     => 'INR',
+    'source'       => 'manual',
+    'public_ok'    => 1,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => $token,
+]);
+$t->check('funding_record_supporter returns a positive int id', is_int($supporterId) && $supporterId > 0, 'got ' . var_export($supporterId, true));
+
+$publicList = funding_supporters_public(10);
+$t->check('funding_supporters_public returns an array', is_array($publicList));
+$t->check('funding_supporters_public lists at least the recorded row', count($publicList) >= 1, 'got ' . count($publicList));
+
+$stats = funding_stats();
+$t->check('funding_stats returns all 5 expected keys', array_key_exists('raised_paise', $stats)
+    && array_key_exists('spend_today_usd', $stats)
+    && array_key_exists('cap_usd', $stats)
+    && array_key_exists('calls_today', $stats)
+    && array_key_exists('supporters_count', $stats), 'got ' . implode(',', array_keys($stats)));
+
+$tiers = funding_tiers();
+$t->check('funding_tiers returns a non-empty list of tier rows', is_array($tiers) && count($tiers) > 0);
+$t->check('each funding tier has label and paise keys', array_reduce($tiers, function (bool $carry, array $tier): bool {
+    return $carry && array_key_exists('label', $tier) && array_key_exists('paise', $tier);
+}, true));
 
 $failed = count($t->failures);
 $total = $t->passed + $failed;
