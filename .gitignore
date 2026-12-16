@@ -37,3 +37,6 @@ build/
 
 # Hostinger deploy tooling
 .hostinger/
+
+# Superpowers SDD workspace (ledger, briefs, review packages)
+.superpowers/

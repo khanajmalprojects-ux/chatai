@@ -1519,6 +1519,25 @@ $t->same('an unknown tool for an internal caller is an unknown tool', false, $r[
 $t->check('an unknown tool for an internal caller says unknown tool',
     str_contains((string) $r['error'], 'Unknown tool'));
 
+// 8. Every server-side entry point must set the internal flag, or the
+// fail-closed guard refuses the web UI's own tool calls. These are source
+// assertions because the endpoints exit via json_response() and cannot be
+// driven in-process - and the local mock provider never emits a tool call,
+// so no runtime test can reach this path either.
+//
+// The flag must ride in $config['tool_ctx']: agent_run() reads that key and
+// then overwrites $toolCtx['api_key'], so a top-level $config['internal']
+// would never reach $ctx and the call would be silently refused.
+$agentApiSrc = (string) @file_get_contents($root . '/api/agent.php');
+$t->contains('the agent endpoint sets the internal flag in tool_ctx',
+    "'tool_ctx' => ['internal' => true]", $agentApiSrc);
+$sandboxApiSrc = (string) @file_get_contents($root . '/api/sandbox.php');
+$t->contains('the sandbox endpoint sets the internal flag in tool_ctx',
+    "'internal' => true", $sandboxApiSrc);
+$agentIncSrc = (string) @file_get_contents($root . '/includes/agent.php');
+$t->same('the battle runner sets the internal flag on both sides', 2,
+    substr_count($agentIncSrc, "'tool_ctx' => ['internal' => true]"));
+
 db_exec('DELETE FROM api_keys');
 
 // Run the full blind battle runner with the seeded local demo agents; the whole
