@@ -624,14 +624,20 @@ CREATE INDEX IF NOT EXISTS idx_paid_orders_email ON paid_orders(email);
 -- The api_keys table is authoritative for what the server's own provider keys
 -- may do. A key is matched by PREFIX rather than by full value: one row can
 -- cover several tools, and an operator can rotate the suffix in .env without
--- needing a migration. A key that matches no row is BYOK - the visitor's own
--- key, used for one request and never written to the database.
+-- needing a migration. The prefix only finds the candidate row - the row's
+-- key_hash (sha256 of the full key) is what actually verifies it, so a leaked
+-- prefix does not authenticate. A key that matches no row is BYOK - the
+-- visitor's own key, used for one request and never written to the database.
 CREATE TABLE IF NOT EXISTS api_keys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     prefix TEXT NOT NULL UNIQUE,
     allowed_tools TEXT NOT NULL DEFAULT '',
     quota_usd_per_day REAL NOT NULL DEFAULT 0 CHECK (quota_usd_per_day >= -1),
     spend_usd_today REAL NOT NULL DEFAULT 0,
+    -- sha256 hex of the full key; '' is a legacy prefix-only row (transitional).
+    key_hash TEXT NOT NULL DEFAULT '',
+    -- The UTC day (Y-m-d) that spend_usd_today belongs to.
+    reset_day TEXT NOT NULL DEFAULT '',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

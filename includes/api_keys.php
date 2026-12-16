@@ -26,12 +26,19 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/env.php';
+require_once __DIR__ . '/cost_guard.php';
 
 if (!function_exists('api_key_lookup')) {
     /**
      * The api_keys row for a server key, or null when the key is BYOK.
      *
-     * @return array{id:int,prefix:string,allowed_tools:string,quota_usd_per_day:float,spend_usd_today:float}|null
+     * The prefix only FINDS the candidate row; the row's key_hash (sha256 of
+     * the full key) is what actually VERIFIES it. A candidate with an empty
+     * key_hash is a legacy prefix-only row and is accepted on prefix alone -
+     * that is the transitional state, counted by api_key_hash_pending(). No
+     * candidate that verifies is returned as BYOK (null).
+     *
+     * @return array{id:int,prefix:string,allowed_tools:string,quota_usd_per_day:float,spend_usd_today:float,key_hash:string,reset_day:string}|null
      */
     function api_key_lookup(string $key): ?array
     {
@@ -42,26 +49,89 @@ if (!function_exists('api_key_lookup')) {
         // otherwise act as a wildcard and match keys it was never meant to.
         // length(prefix) > 0: an empty prefix would match every key, because
         // substr(key, 1, 0) is the empty string.
-        // ORDER BY length(prefix) DESC: when prefixes overlap, the most
-        // specific one must win, not whichever row the planner returns first.
-        $row = db_row(
-            'SELECT id, prefix, allowed_tools, quota_usd_per_day, spend_usd_today
+        // Fetch every candidate, not just the first, longest-prefix-first: when
+        // the most specific candidate's hash does not verify, a shorter prefix
+        // may still be the real row. (ORDER BY length(prefix) DESC must be
+        // re-verified under CliSqlite once the -json double-document bug is fixed.)
+        $rows = db_all(
+            'SELECT id, prefix, allowed_tools, quota_usd_per_day, spend_usd_today, key_hash, reset_day
                FROM api_keys
               WHERE length(prefix) > 0 AND substr(?, 1, length(prefix)) = prefix
-              ORDER BY length(prefix) DESC
-              LIMIT 1',
+              ORDER BY length(prefix) DESC',
             [$key]
         );
-        if ($row === null) {
-            return null;
+        $presented = hash('sha256', $key);
+        foreach ($rows as $row) {
+            $keyHash = (string) ($row['key_hash'] ?? '');
+            if ($keyHash !== '') {
+                if (!hash_equals($keyHash, $presented)) {
+                    continue;
+                }
+            }
+            return [
+                'id' => (int) $row['id'],
+                'prefix' => (string) $row['prefix'],
+                'allowed_tools' => (string) ($row['allowed_tools'] ?? ''),
+                'quota_usd_per_day' => (float) ($row['quota_usd_per_day'] ?? 0),
+                'spend_usd_today' => (float) ($row['spend_usd_today'] ?? 0),
+                'key_hash' => $keyHash,
+                'reset_day' => (string) ($row['reset_day'] ?? ''),
+            ];
         }
-        return [
-            'id' => (int) $row['id'],
-            'prefix' => (string) $row['prefix'],
-            'allowed_tools' => (string) ($row['allowed_tools'] ?? ''),
-            'quota_usd_per_day' => (float) ($row['quota_usd_per_day'] ?? 0),
-            'spend_usd_today' => (float) ($row['spend_usd_today'] ?? 0),
-        ];
+        return null;
+    }
+}
+
+if (!function_exists('api_key_spend')) {
+    /**
+     * The key's spend for its CURRENT day.
+     *
+     * A row stamped with a NON-EMPTY reset_day that is not today still carries
+     * yesterday's counter, so it counts as 0 spend until something is recorded
+     * on the new day. This makes the quota correct even when the daily cron is
+     * late or missing: cron is a hygiene job, not a correctness dependency.
+     *
+     * A blank reset_day is the pre-reset-day column default (and what existing
+     * rows/tests carry): it means "no day stamp yet", so the raw counter is
+     * used as-is. Only a real, stale stamp triggers the lazy rollover.
+     *
+     * @param array{reset_day:string,spend_usd_today:float} $row
+     */
+    function api_key_spend(array $row): float
+    {
+        $day = (string) ($row['reset_day'] ?? '');
+        if ($day !== '' && $day !== cost_guard_day()) {
+            return 0.0;
+        }
+        return (float) ($row['spend_usd_today'] ?? 0);
+    }
+}
+
+if (!function_exists('api_key_hash_pending')) {
+    /**
+     * How many api_keys rows are still legacy prefix-only rows, i.e. their
+     * key_hash is empty. A non-zero count means the migration is incomplete:
+     * those rows still authenticate on the prefix alone.
+     */
+    function api_key_hash_pending(): int
+    {
+        $row = db_row("SELECT COUNT(*) AS n FROM api_keys WHERE key_hash = '' OR key_hash IS NULL");
+        return (int) ($row['n'] ?? 0);
+    }
+}
+
+if (!function_exists('api_key_set_hash')) {
+    /**
+     * Store the sha256 of the full key on a row, so it authenticates by hash
+     * rather than by prefix. The full key is used only to compute the hash and
+     * is never written to the database or a log.
+     */
+    function api_key_set_hash(int $id, string $fullKey): void
+    {
+        db_exec(
+            'UPDATE api_keys SET key_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [hash('sha256', $fullKey), $id]
+        );
     }
 }
 
@@ -124,7 +194,10 @@ if (!function_exists('api_key_can_call')) {
         if ($row['quota_usd_per_day'] < 0) {
             return ['allowed' => false, 'reason' => 'key blocked'];
         }
-        if ($row['quota_usd_per_day'] > 0 && $row['spend_usd_today'] >= $row['quota_usd_per_day']) {
+        // The spend is the CURRENT day's spend: a row whose reset_day is stale
+        // still carries yesterday's counter, so it counts as 0 until something
+        // is recorded on the new day.
+        if ($row['quota_usd_per_day'] > 0 && api_key_spend($row) >= $row['quota_usd_per_day']) {
             return ['allowed' => false, 'reason' => 'quota exceeded'];
         }
         return ['allowed' => true, 'reason' => ''];
@@ -148,13 +221,29 @@ if (!function_exists('api_key_record_call')) {
         if ($row['quota_usd_per_day'] < 0) {
             return;
         }
-        if ($row['quota_usd_per_day'] > 0 && $row['spend_usd_today'] >= $row['quota_usd_per_day']) {
+        $today = cost_guard_day();
+        $day = (string) ($row['reset_day'] ?? '');
+        // Stale means "stamped with a real day that is not today". A blank
+        // reset_day is the pre-column default: no day stamp yet, so the raw
+        // counter stands until the daily cron stamps it.
+        $stale = ($day !== '' && $day !== $today);
+        $spend = $stale ? 0.0 : (float) ($row['spend_usd_today'] ?? 0);
+        if ($row['quota_usd_per_day'] > 0 && $spend >= $row['quota_usd_per_day']) {
             return;
         }
         db_exec(
             'INSERT INTO api_key_usage (key_prefix, tool, cost_usd) VALUES (?, ?, ?)',
             [$row['prefix'], $tool, round($costUsd, 6)]
         );
+        // A stale row is rolled over here rather than added to: yesterday's
+        // spend must not be carried into today's counter.
+        if ($stale) {
+            db_exec(
+                'UPDATE api_keys SET spend_usd_today = ?, reset_day = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [round($costUsd, 6), $today, $row['id']]
+            );
+            return;
+        }
         db_exec(
             'UPDATE api_keys SET spend_usd_today = spend_usd_today + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
             [round($costUsd, 6), $row['id']]
@@ -174,16 +263,26 @@ if (!function_exists('api_key_quota')) {
         }
         return [
             'quota' => $row['quota_usd_per_day'],
-            'spend' => $row['spend_usd_today'],
+            'spend' => api_key_spend($row),
         ];
     }
 }
 
 if (!function_exists('api_key_daily_reset')) {
-    /** Reset today's spend for every server key. Called by the daily cron. */
+    /**
+     * Reset today's spend for every server key. Called by the daily cron.
+     *
+     * Day-aware: only rows whose reset_day is not today are cleared, so a
+     * second run on the same day does not wipe spend that has been recorded
+     * since the first one.
+     */
     function api_key_daily_reset(): void
     {
-        db_exec('UPDATE api_keys SET spend_usd_today = 0');
+        $today = cost_guard_day();
+        db_exec(
+            'UPDATE api_keys SET spend_usd_today = 0, reset_day = ? WHERE reset_day <> ?',
+            [$today, $today]
+        );
     }
 }
 

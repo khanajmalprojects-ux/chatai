@@ -1,0 +1,22 @@
+-- chataiopensource migration: 20261221_api_key_hash.sql
+--
+-- Adds the key_hash and reset_day columns to api_keys.
+--
+-- key_hash is the sha256 hex of the FULL key. It is what actually verifies a
+-- presented key: the prefix only finds the candidate row, so a leaked prefix
+-- no longer authenticates. An empty key_hash is a legacy prefix-only row
+-- (transitional - it still matches on prefix alone until it is re-seeded).
+--
+-- reset_day is the UTC day (Y-m-d) that spend_usd_today belongs to, so the
+-- daily quota can be rolled over lazily even when the cron is late or missing.
+--
+-- The columns themselves are added by the .php half through an `add_column`
+-- operation, because SQLite has no `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
+-- No pure-SQL steps are needed here: this file exists so the migration runner
+-- sees a complete pair.
+--
+-- Apply with: php migrate.php
+-- Idempotent: the .php half introspects the table and skips columns that are
+-- already present.
+
+PRAGMA foreign_keys = ON;
