@@ -232,11 +232,13 @@ if (!function_exists('agent_run_battle')) {
             'system_prompt' => $defA['system_prompt'],
             'tools' => $defA['tools'],
             'max_output' => 4000,
+            'tool_ctx' => ['internal' => true],
         ];
         $configB = [
             'system_prompt' => $defB['system_prompt'],
             'tools' => $defB['tools'],
             'max_output' => 4000,
+            'tool_ctx' => ['internal' => true],
         ];
 
         $battleId = start_battle($modelA, $modelB, $prompt, $category, null, null, 'default', '', $arena);

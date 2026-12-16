@@ -76,6 +76,7 @@ $maxSteps = max(1, min(15, (int) ($data['max_steps'] ?? env_int('CHATAIOPS_AGENT
 $config = [
     'system_prompt' => $data['system_prompt'] ?? null,
     'tools' => is_array($data['tools'] ?? null) ? $data['tools'] : null,
+    'tool_ctx' => ['internal' => true],
 ];
 
 $sse = null;

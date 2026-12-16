@@ -68,7 +68,7 @@ if (!function_exists('sandbox_side_payload')) {
             'system_prompt' => sandbox_agent_system_prompt() . "\n\n(You are side {$side}. Build only your own project.)" . $memNote,
             'tools' => ['sb_write_file', 'sb_read_file', 'sb_list_dir', 'sb_search', 'sb_validate'],
             'max_output' => 4000,
-            'tool_ctx' => ['sandbox_session' => $session, 'sandbox_side' => $side],
+            'tool_ctx' => ['sandbox_session' => $session, 'sandbox_side' => $side, 'internal' => true],
         ];
 
         $out = agent_run($model, $goal, $config, 6, $onStep);
