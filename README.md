@@ -372,32 +372,30 @@ battle page it could read the response text that a whole hardening pass spent
 keeping model-identifying, and rewrite the rendered columns right before somebody
 votes. Corrupted vote data is a worse outcome for this app than no revenue at all.
 
-There are two tags now, with different scoping:
+There is one tag now, scoped to the read-only reference pages:
 
 - The **5gvci tag** (zone 11916272) is present only on the read-only reference
   pages — `about`, `blog`, `faq`, `datasets`, `how-it-works`, `leaderboard`,
   `search`, `privacy`, `terms` and `model` — and absent from all 14 pages that
   render a model response, share a conversation or expose the admin console.
-- The **nap5k tag** (zone 11928669) loads on **every** page, battle and admin
-  pages included. That is the site owner's explicit choice, made knowing the
-  paragraph above: while this tag loads, blind Battle mode cannot keep model
-  identity off the client, because a script in `<head>` can observe the model
-  responses before the vote. If that tradeoff ever stops being worth it, the
-  fix is one line in `arena_head()` — gate `arena_ad_tag_nap5k()` behind `$ads`
-  like the first tag — and the suite below will confirm the new scoping.
+
+A second tag that used to load on **every** page was removed. It broke the
+invariant the paragraph above exists to protect: a script in `<head>` can hook
+`fetch` and `XMLHttpRequest`, so on a battle page it could read the response
+text that a whole hardening pass spent keeping model-identifying, and rewrite
+the rendered columns right before somebody votes. Corrupted vote data is a
+worse outcome for this app than no revenue at all.
 
 `tests/run.php` renders every page into a buffer and asserts on the emitted
-HTML, so neither tag can silently shrink or spread: the 5gvci assertions check
-both its presence on the ten reference pages and its absence from battle pages,
-and the nap5k assertions check its exact bytes on all of them.
+HTML, so the tag cannot silently shrink or spread: the assertions check both
+its presence on the ten reference pages and its absence from battle pages.
 
-Details shared by both tags:
+Details of the tag:
 
 - The zone id is **validated, not escaped**. Any character outside `[A-Za-z0-9_-]`
   makes the emitter output nothing at all. Escaping would still emit a live
   script tag pointing at whatever the value encodes, so refusing to emit is the
-  only safe answer. `CHATAIOPS_AD_ZONE=0` switches the first tag off site-wide;
-  `CHATAIOPS_AD_ZONE_2=0` does the same for the second.
+  only safe answer. `CHATAIOPS_AD_ZONE=0` switches the tag off site-wide.
 - The suite pins the **entire** tag, not just the domain. A domain-only assertion
   passes just as happily for a broken loader path, and that is exactly the drift it
   is there to catch — the emitted URL once diverged from the supplied one while the

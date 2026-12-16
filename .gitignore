@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+config.php
 
 # Local database & uploads
 *.db
@@ -12,6 +13,7 @@
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+*.sqlite-journal
 database.db*
 backups/
 uploads/
@@ -20,6 +22,7 @@ uploads/
 *.log
 logs/
 *.cache
+*.bak
 
 # Local tooling / editor noise
 .claude/settings.local.json

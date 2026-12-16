@@ -727,6 +727,43 @@ if ($cliAvailable) {
 @unlink($cliProbeDb);
 @unlink($cliProbeScript);
 
+// ------------------------------------------------------------------
+// db: WAL journal fallback (source assertion)
+// ------------------------------------------------------------------
+// The journal_mode pragma is a REQUEST, not a guarantee. On NFS and
+// other filesystems that cannot support WAL, SQLite silently keeps the
+// existing mode. db.php must READ BACK the effective mode and fall back
+// to DELETE when WAL did not actually take effect.
+$t->group('db: WAL journal fallback (source)');
+
+$dbSrc = (string) @file_get_contents($root . '/includes/db.php');
+
+// Both the PDO branch and the CliSqlite branch must read back the
+// effective journal mode after issuing the pragma.
+$pdoBranchStart = strpos($dbSrc, "new PDO('sqlite:");
+$cliBranchStart = strpos($dbSrc, 'CliSqlite::instance(');
+$t->check('db.php has a PDO branch', $pdoBranchStart !== false);
+$t->check('db.php has a CliSqlite branch', $cliBranchStart !== false);
+
+// The readback must appear in BOTH branches: in the PDO branch it uses
+// ->query('PRAGMA journal_mode')->fetchColumn(); in the CLI branch it
+// uses ->query('PRAGMA journal_mode')->fetchAll().
+$t->contains('PDO branch reads back the effective journal mode',
+    "query('PRAGMA journal_mode')->fetchColumn()", $dbSrc);
+$t->contains('CliSqlite branch reads back the effective journal mode',
+    "query('PRAGMA journal_mode')->fetchAll()", $dbSrc);
+
+// The fallback logic: if WAL was requested but the effective mode is not
+// 'wal' (case-insensitive), re-issue the pragma with DELETE.
+$t->contains('WAL refusal triggers a DELETE fallback',
+    "if (\$desiredMode === 'WAL' && \$effective !== 'WAL')", $dbSrc);
+$t->contains('the fallback re-issues PRAGMA journal_mode = DELETE',
+    "PRAGMA journal_mode = DELETE", $dbSrc);
+
+// The fallback must be logged so it is diagnosable.
+$t->contains('WAL fallback is recorded via error_log',
+    "error_log('[db] requested WAL journal mode", $dbSrc);
+
 /* ------------------------------------------------------------------ *
  * 8. Turns, history and voting
  * ------------------------------------------------------------------ */
@@ -3232,9 +3269,22 @@ $t->same('a zero-cost tool is recorded in the usage ledger', 1, (int) db_row(
     ['gsk_', 'calculator']
 )['n']);
 
-// A free provider must not be charged. websearch_paid_cost() is 0 for
-// DuckDuckGo, and the guard must stay at 0 for a free search.
-$t->same('a free provider costs nothing', 0.0, websearch_paid_cost());
+// M1 — make the free-provider assertion conditional on the active provider
+// actually being free. When a paid provider is configured, websearch_paid_cost()
+// returns a non-zero value, so asserting it equals 0.0 unconditionally breaks
+// the suite. Gate it behind websearch_active_provider().
+$t->group('M1: ambient paid key resilience');
+$activeProvider = websearch_active_provider();
+if ($activeProvider !== 'duckduckgo') {
+    // Paid provider configured: skip the free-provider assertion; the
+    // web_search tests below are provider-aware so they pass under any provider.
+    $t->skipIf(true, 'websearch_paid_cost() === 0.0 when active provider is not DuckDuckGo',
+        'active provider is ' . $activeProvider . ', not DuckDuckGo; assertion gated');
+} else {
+    // DuckDuckGo (free provider): websearch_paid_cost() must be 0.0.
+    $t->same('a free provider costs nothing', 0.0, websearch_paid_cost());
+}
+// End M1 gate.
 
 // The PAID path. This deployment runs DuckDuckGo, so every assertion above
 // compared against a cost of 0 - which means the cost_guard_record() branch
@@ -3284,6 +3334,193 @@ $t->same('a BYOK paid search is not charged to any key quota', 0, (int) db_row(
     'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ?',
     ['visitor-key']
 )['n']);
+
+// I2 — internal no-key path (G9). An internal server-side web_search with no
+// api_key in ctx still charges the operator's global guard, not a per-key
+// quota. The guard is deliberately outside the key-present branch.
+$t->group('I2: internal no-key path (G9)');
+$tavilyFetch = static function (string $url, array $headers = [], ?array $post = null): array {
+    return ['status' => 200, 'body' => json_encode([
+        'results' => [[
+            'url' => 'https://example.com/php',
+            'title' => 'PHP is a language.',
+            'content' => 'PHP is a language.',
+        ]],
+    ])];
+};
+// Clear the guard first so we measure the delta from zero.
+db_exec('DELETE FROM cost_guard_daily');
+$guardBefore = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+// Internal call with no api_key — should charge the global guard.
+$r = tool_execute('web_search', ['query' => 'php'],
+    ['internal' => true, 'websearch_fetch' => $tavilyFetch]);
+$t->check('internal no-key web_search succeeds', $r['ok'], (string) ($r['error'] ?? ''));
+$guardAfter = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+$t->same('internal no-key web_search increments the global guard',
+    $paidCost,
+    $guardAfter !== null ? (float) $guardAfter['spend_usd'] : 0.0);
+// api_key_usage must stay empty (no per-key charge).
+$usageRow = db_row('SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ?', ['visitor-key']);
+$t->same('internal no-key web_search does not charge any key quota', 0,
+    ($usageRow !== null ? (int) $usageRow['n'] : 0));
+$t->check('internal no-key web_search carries the result title', str_contains($r['output'], 'PHP'));
+
+// Restore clean state for the next test.
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM cost_guard_daily');
+
+// I3 — malformed/negative cost override (G8). With a paid provider active,
+// set CHATAIOPS_WEBSEARCH_COST_USD to 'abc' and '-1' and assert
+// websearch_paid_cost() === 0.0 for both. The code uses is_numeric() + (float)
+// guard to reject these, which is the correct hardening against a (float) cast
+// partially parsing "10usd" into 10.0.
+$t->group('I3: malformed/negative cost override (G8)');
+
+// Save ambient env state.
+$origCostUsd = env('CHATAIOPS_WEBSEARCH_COST_USD', '0.005');
+
+// Test with 'abc' — should return 0.0 regardless of provider.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=abc');
+$_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = 'abc';
+$_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = 'abc';
+$costAbc = websearch_paid_cost();
+$t->same('websearch_paid_cost() with CHATAIOPS_WEBSEARCH_COST_USD=abc returns 0.0', 0.0, $costAbc);
+
+// Test with '-1' — should also return 0.0.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=-1');
+$_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = '-1';
+$_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = '-1';
+$costNeg1 = websearch_paid_cost();
+$t->same('websearch_paid_cost() with CHATAIOPS_WEBSEARCH_COST_USD=-1 returns 0.0', 0.0, $costNeg1);
+
+// Test with '10usd' — a (float) cast would partially parse this into 10.0 and
+// silently enable 2000x the intended spend. is_numeric() must reject it.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=10usd');
+$_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = '10usd';
+$_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = '10usd';
+$costUsd = websearch_paid_cost();
+$t->same('websearch_paid_cost() with CHATAIOPS_WEBSEARCH_COST_USD=10usd returns 0.0', 0.0, $costUsd);
+
+// Test with '0' — a zero cost is not a positive cost, so it must be 0.0.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=0');
+$_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = '0';
+$_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = '0';
+$costZero = websearch_paid_cost();
+$t->same('websearch_paid_cost() with CHATAIOPS_WEBSEARCH_COST_USD=0 returns 0.0', 0.0, $costZero);
+
+// Restore ambient env.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=' . $origCostUsd);
+if ($origCostUsd !== false) {
+    $_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = $origCostUsd;
+    $_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = $origCostUsd;
+} else {
+    unset($_ENV['CHATAIOPS_WEBSEARCH_COST_USD']);
+    unset($_SERVER['CHATAIOPS_WEBSEARCH_COST_USD']);
+}
+
+// Also verify that a valid numeric cost still works when a paid provider is active.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=0.025');
+$_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = '0.025';
+$_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = '0.025';
+$costValid = websearch_paid_cost();
+$t->same('websearch_paid_cost() with CHATAIOPS_WEBSEARCH_COST_USD=0.025 returns 0.025', 0.025, $costValid);
+
+// Restore ambient env one final time.
+putenv('CHATAIOPS_WEBSEARCH_COST_USD=' . $origCostUsd);
+if ($origCostUsd !== false) {
+    $_ENV['CHATAIOPS_WEBSEARCH_COST_USD'] = $origCostUsd;
+    $_SERVER['CHATAIOPS_WEBSEARCH_COST_USD'] = $origCostUsd;
+} else {
+    unset($_ENV['CHATAIOPS_WEBSEARCH_COST_USD']);
+    unset($_SERVER['CHATAIOPS_WEBSEARCH_COST_USD']);
+}
+
+// I4 — try/catch wrappers (G10/G11). Break the recording target and assert
+// that both tool_execute() and llm_log_usage() still return normally
+// (no fatal, no uncaught PDOException). This proves the wrappers are
+// load-bearing: revert either try/catch and the test must fail.
+$t->group('I4: try/catch wrappers (G10/G11)');
+
+// Test tool_execute() try/catch: drop api_key_usage table and assert tool_execute
+// still returns normally.
+$t->check('api_key_usage table exists before I4 test', db_table_exists(db(), 'api_key_usage'));
+// Save original table, drop it, test, then restore.
+db_exec('DROP TABLE IF EXISTS api_key_usage');
+try {
+    $r = tool_execute('calculator', ['expression' => '2+2'], ['api_key' => 'gsk_abc']);
+    $t->check('tool_execute() still returns ok after dropping api_key_usage', $r['ok']);
+} catch (Throwable $e) {
+    $t->check('tool_execute() did not throw after dropping api_key_usage', false, $e->getMessage());
+}
+// Restore the table.
+db_exec(
+    'CREATE TABLE IF NOT EXISTS api_key_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_prefix TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )'
+);
+db_exec('CREATE INDEX IF NOT EXISTS idx_api_key_usage_prefix ON api_key_usage(key_prefix)');
+db_exec('CREATE INDEX IF NOT EXISTS idx_api_key_usage_created ON api_key_usage(created_at)');
+
+// Test llm_log_usage() try/catch: drop llm_usage table and assert llm_log_usage
+// still returns normally.
+$t->check('llm_usage table exists before I4 test', db_table_exists(db(), 'llm_usage'));
+// Save original table, drop it, test, then restore.
+db_exec('DROP TABLE IF EXISTS llm_usage');
+try {
+    $testModel = [
+        'id' => 99999,
+        'name' => 'Test Model',
+        'provider' => 'groq',
+        'api_model_id' => 'test-model',
+        'api_endpoint' => 'https://api.test.example/v1',
+        'api_key_env_var' => 'CHATAIOPS_LLM_LOG_TEST_KEY',
+        'input_price_per_1M' => 1.0,
+        'output_price_per_1M' => 3.0,
+    ];
+    llm_log_usage($testModel, str_repeat('a', 800), str_repeat('b', 400));
+    $t->check('llm_log_usage() still returns normally after dropping llm_usage', true);
+} catch (Throwable $e) {
+    $t->check('llm_log_usage() did not throw after dropping llm_usage', false, $e->getMessage());
+}
+// Restore the table.
+db_exec(
+    'CREATE TABLE IF NOT EXISTS llm_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        model_id INTEGER NOT NULL DEFAULT 0,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        est_cost_usd REAL NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )'
+);
+
+// Test llm_log_usage()'s PER-KEY try/catch (the one around
+// api_key_record_call()): drop api_key_usage and assert llm_log_usage() still
+// returns normally. Without that wrapper the missing table would escape as an
+// uncaught PDOException and break the conversation.
+db_exec('DROP TABLE IF EXISTS api_key_usage');
+try {
+    llm_log_usage($testModel, str_repeat('a', 800), str_repeat('b', 400));
+    $t->check('llm_log_usage() still returns normally after dropping api_key_usage', true);
+} catch (Throwable $e) {
+    $t->check('llm_log_usage() did not throw after dropping api_key_usage', false, $e->getMessage());
+}
+// Restore the table.
+db_exec(
+    'CREATE TABLE IF NOT EXISTS api_key_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_prefix TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )'
+);
+db_exec('CREATE INDEX IF NOT EXISTS idx_api_key_usage_prefix ON api_key_usage(key_prefix)');
+db_exec('CREATE INDEX IF NOT EXISTS idx_api_key_usage_created ON api_key_usage(created_at)');
 
 if ($restoreTavily === false) {
     putenv($tavilyVar);

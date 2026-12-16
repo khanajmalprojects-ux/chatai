@@ -47,8 +47,9 @@ check('robots points at the sitemap', /Sitemap: https:\/\/chataiopensource\.com\
 console.log('\nseo: ads.txt');
 check('ads.txt is present', fs.existsSync(path.join(ROOT, 'ads.txt')));
 const sellerLines = ads.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-check('ads.txt declares both loaded networks', /monetag\.com/.test(ads) && /nap5k\.com/.test(ads));
-check('ads.txt has one seller line per network', sellerLines.length === 2);
+check('ads.txt declares the loaded network', /monetag\.com/.test(ads));
+check('ads.txt declares no removed network', !/nap5k\.com/.test(ads));
+check('ads.txt has one seller line per network', sellerLines.length === 1);
 check('seller lines use DIRECT relationships', sellerLines.every((l) => /\bDIRECT\b/.test(l)));
 check('publisher ids are flagged for replacement', /<[^>]*PUBLISHER_ID[^>]*>/.test(ads));
 

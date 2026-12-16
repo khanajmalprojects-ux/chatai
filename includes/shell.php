@@ -137,9 +137,9 @@ if (!function_exists('arena_ad_deferred')) {
      * consent dialog's Accept button (assets/app.js) to call on accept.
      *
      * Only the 5gvci tag is deferred here, and only on pages that opt in
-     * ($ads). The second ad tag that previously loaded on every page was
-     * removed in Phase 0: a third-party script in <head> can hook fetch/XHR
-     * and read model response text, breaking blind Battle integrity.
+     * ($ads). Any third-party script in <head> can hook fetch/XHR and read
+     * model response text, breaking blind Battle integrity — so no ad tag is
+     * loaded on battle or admin pages.
      */
     function arena_ad_deferred(bool $ads): string
     {

@@ -85,7 +85,16 @@ if (!function_exists('db')) {
             // concurrency, but immune to sidecar weirdness. Anything else
             // falls back to WAL.
             $journal = strtolower(trim((string) (env('CHATAIOPS_DB_JOURNAL', 'wal') ?? 'wal')));
-            $pdo->exec('PRAGMA journal_mode = ' . ($journal === 'delete' ? 'DELETE' : 'WAL'));
+            $desiredMode = $journal === 'delete' ? 'DELETE' : 'WAL';
+            $pdo->exec('PRAGMA journal_mode = ' . $desiredMode);
+            $effective = strtoupper((string) ($pdo->query('PRAGMA journal_mode')->fetchColumn() ?: ''));
+            if ($desiredMode === 'WAL' && $effective !== 'WAL') {
+                // The filesystem refused WAL (NFS, some shared-hosting overlays).
+                // Fall back to the delete (rollback) journal and record why.
+                $pdo->exec('PRAGMA journal_mode = DELETE');
+                $effective = strtoupper((string) ($pdo->query('PRAGMA journal_mode')->fetchColumn() ?: ''));
+                error_log('[db] requested WAL journal mode, but the filesystem refused; fell back to DELETE (effective: ' . $effective . ')');
+            }
             $pdo->exec('PRAGMA busy_timeout = 5000');
             $sync = strtolower(trim((string) (env('CHATAIOPS_DB_SYNCHRONOUS', 'normal') ?? 'normal')));
             $pdo->exec('PRAGMA synchronous = ' . ($sync === 'full' ? 'FULL' : ($sync === 'off' ? 'OFF' : 'NORMAL')));
@@ -99,7 +108,14 @@ if (!function_exists('db')) {
         $pdo = CliSqlite::instance($file);
         $pdo->exec('PRAGMA foreign_keys = ON');
         $journal = strtolower(trim((string) (env('CHATAIOPS_DB_JOURNAL', 'wal') ?? 'wal')));
-        $pdo->exec('PRAGMA journal_mode = ' . ($journal === 'delete' ? 'DELETE' : 'WAL'));
+        $desiredMode = $journal === 'delete' ? 'DELETE' : 'WAL';
+        $pdo->exec('PRAGMA journal_mode = ' . $desiredMode);
+        $effective = strtoupper((string) ($pdo->query('PRAGMA journal_mode')->fetchAll()[0]['journal_mode'] ?? ''));
+        if ($desiredMode === 'WAL' && $effective !== 'WAL') {
+            $pdo->exec('PRAGMA journal_mode = DELETE');
+            $effective = strtoupper((string) ($pdo->query('PRAGMA journal_mode')->fetchAll()[0]['journal_mode'] ?? ''));
+            error_log('[db] requested WAL journal mode, but the filesystem refused; fell back to DELETE (effective: ' . $effective . ')');
+        }
         $pdo->exec('PRAGMA busy_timeout = 5000');
         return $pdo;
     }
