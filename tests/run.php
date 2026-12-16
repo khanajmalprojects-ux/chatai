@@ -1602,6 +1602,14 @@ function render_page(string $root, string $file, array $get = []): string
 $AD_DOMAIN = '5gvci.com';
 $AD_TAG = '<script src="https://5gvci.com/act/files/tag.min.js?z=12456538" data-cfasync="false" async></script>';
 
+// The zone id lives in .env, which a clean clone does not have (it is
+// gitignored). arena_ad_tag() falls back to a default zone when the var is
+// unset, so without this the exact-tag assertions below fail on any machine
+// that has not copied .env. Set it here, the same way the monetization block
+// above sets its URLs, and restore whatever was there afterwards.
+$restoreAdZone = getenv('CHATAIOPS_AD_ZONE');
+putenv('CHATAIOPS_AD_ZONE=12456538');
+
 // Pages that render a model response, share someone's conversation, or expose
 // the admin console. None of these may carry third-party JavaScript.
 $noAds = [
@@ -1650,6 +1658,11 @@ $t->same('a zone id that could break out of the attribute emits nothing', '', $b
 putenv('CHATAIOPS_AD_ZONE=0');
 $t->same('ads can be switched off entirely', '', arena_ad_tag());
 putenv('CHATAIOPS_AD_ZONE');
+if ($restoreAdZone === false) {
+    putenv('CHATAIOPS_AD_ZONE');
+} else {
+    putenv('CHATAIOPS_AD_ZONE=' . $restoreAdZone);
+}
 
 // The second ad tag used to load on EVERY page, including battle and admin
 // pages. That broke the product's core invariant: a third-party script in
