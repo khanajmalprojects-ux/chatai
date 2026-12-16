@@ -516,14 +516,23 @@ if (!function_exists('tool_execute')) {
      */
     function tool_execute(string $name, array $args, array $ctx = []): array
     {
-        $def = tool_registry()[$name] ?? null;
-        if ($def === null) {
-            return ['ok' => false, 'output' => '', 'error' => 'Unknown tool: ' . $name, 'tool' => $name];
-        }
         // Per-key tool permissions (Phase 1). The ctx carries the key that
         // authorised the call; without one, the tool is refused rather than
         // allowed by default - a missing key must not widen access.
-        if (array_key_exists('api_key', $ctx)) {
+        //
+        // The guard is three-way:
+        //   - a key is present  -> ALWAYS check it, even for an internal call;
+        //   - no key, internal  -> allow (our own trusted server code);
+        //   - no key, not internal -> refuse (fail closed).
+        // `internal` is set by server code only, never from request input, and
+        // it never waives the per-key check: a key that is present must be
+        // granted the tool.
+        //
+        // The guard runs before the unknown-tool lookup so that an unkeyed
+        // external caller gets the same generic refusal whatever it asks for.
+        $hasKey = array_key_exists('api_key', $ctx);
+        $isInternal = ($ctx['internal'] ?? false) === true;
+        if ($hasKey) {
             $key = (string) ($ctx['api_key'] ?? '');
             $check = api_key_can_call($key, $name);
             if (!$check['allowed']) {
@@ -534,6 +543,18 @@ if (!function_exists('tool_execute')) {
                     'tool' => $name,
                 ];
             }
+        } elseif (!$isInternal) {
+            // No key and not server-internal: refuse (fail closed).
+            return [
+                'ok' => false,
+                'output' => '',
+                'error' => 'Tool not permitted (no key).',
+                'tool' => $name,
+            ];
+        }
+        $def = tool_registry()[$name] ?? null;
+        if ($def === null) {
+            return ['ok' => false, 'output' => '', 'error' => 'Unknown tool: ' . $name, 'tool' => $name];
         }
         $ctx['max_output'] = (int) ($ctx['max_output'] ?? 4000);
         try {

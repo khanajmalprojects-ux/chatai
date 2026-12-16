@@ -1415,14 +1415,17 @@ $t->same('a fenced JSON tool call parses', 'url_fetch',
 $t->check('a plain answer is not parsed as a tool call', parse_tool_call('Just an ordinary answer.') === null);
 $t->check('an unknown tool is refused', parse_tool_call('{"tool":"nope","args":{}}') === null);
 $t->check('a non-JSON tool-looking string is refused', parse_tool_call('tool: web_search') === null);
-$calc = tool_execute('calculator', ['expression' => '2+3*4']);
+// These calls are server-side test code, so they pass ['internal' => true]:
+// tool_execute() is fail-closed and refuses a call that carries no key unless
+// the caller is our own trusted server code.
+$calc = tool_execute('calculator', ['expression' => '2+3*4'], ['internal' => true]);
 $t->check('calculator evaluates arithmetic', $calc['ok'] && trim($calc['output']) === '14');
-$calcBad = tool_execute('calculator', ['expression' => '2+__import__("os")']);
+$calcBad = tool_execute('calculator', ['expression' => '2+__import__("os")'], ['internal' => true]);
 $t->check('calculator refuses non-arithmetic input', !$calcBad['ok']);
-$calcDiv = tool_execute('calculator', ['expression' => '1/0']);
+$calcDiv = tool_execute('calculator', ['expression' => '1/0'], ['internal' => true]);
 $t->check('calculator refuses division by zero', !$calcDiv['ok']);
-$t->check('unknown tool executes to a clean failure', !tool_execute('nope', [])['ok']);
-$now = tool_execute('current_datetime', []);
+$t->check('unknown tool executes to a clean failure', !tool_execute('nope', [], ['internal' => true])['ok']);
+$now = tool_execute('current_datetime', [], ['internal' => true]);
 $t->check('datetime tool returns a timestamp', $now['ok'] && $now['output'] !== '');
 
 // web_search used to read websearch_query()'s return value as a flat list of
@@ -1430,6 +1433,7 @@ $t->check('datetime tool returns a timestamp', $now['ok'] && $now['output'] !== 
 // The tool therefore always saw an empty list and every web_search call
 // failed with "No search results returned." The fake fetch keeps this offline.
 $webSearch = tool_execute('web_search', ['query' => 'php'], [
+    'internal' => true,
     'websearch_fetch' => static function (string $url): array {
         return ['status' => 200, 'body' => json_encode([
             'AbstractText' => 'PHP is a scripting language.',
@@ -1443,11 +1447,79 @@ $t->check('web_search returns results', $webSearch['ok'], (string) ($webSearch['
 $t->check('web_search output carries the result title', str_contains($webSearch['output'], 'PHP'));
 $t->check('web_search output carries the result url', str_contains($webSearch['output'], 'example.com/php'));
 $webSearchEmpty = tool_execute('web_search', ['query' => 'php'], [
+    'internal' => true,
     'websearch_fetch' => static function (string $url): array {
         return ['status' => 200, 'body' => json_encode(['Abstract' => '', 'Results' => []])];
     },
 ]);
 $t->check('web_search reports an empty result set', !$webSearchEmpty['ok']);
+
+$t->group('tools: fail-closed key guard');
+
+// Clean state: no api_keys rows, so every key below is either BYOK or absent.
+db_exec('DELETE FROM api_keys');
+
+// 1. No key, no internal -> refused (fail closed).
+$r = tool_execute('calculator', ['expression' => '2+2'], []);
+$t->same('no key and no internal is refused', false, $r['ok']);
+$t->check('refusal error mentions no key', str_contains((string) $r['error'], 'no key'));
+$t->same('a refused call produces no output', '', $r['output']);
+
+// 2. No key, internal=true -> allowed (server-side trusted call).
+$r = tool_execute('calculator', ['expression' => '2+2'], ['internal' => true]);
+$t->check('internal=true without key is allowed', $r['ok']);
+$t->same('internal calculator result', '4', trim($r['output']));
+
+// 2b. A truthy-but-not-boolean internal flag is NOT internal: only a real
+// boolean true counts, so a stray 'yes' or 1 must not widen access.
+$r = tool_execute('calculator', ['expression' => '2+2'], ['internal' => 'yes']);
+$t->same('a non-boolean internal flag is refused', false, $r['ok']);
+$r = tool_execute('calculator', ['expression' => '2+2'], ['internal' => 1]);
+$t->same('an integer internal flag is refused', false, $r['ok']);
+
+// 3. Key present but not granted -> refused even with internal=true. The
+// internal flag must never waive the per-key permission check.
+db_exec("INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day, key_hash, reset_day)
+        VALUES ('gsk_', 'web_search', 5, '', '')");
+$r = tool_execute('calculator', ['expression' => '2+2'],
+    ['api_key' => 'gsk_abc123', 'internal' => true]);
+$t->same('a key present but not granted is refused even when internal', false, $r['ok']);
+$t->check('the refusal names the key reason', str_contains((string) $r['error'], 'tool not permitted'));
+
+// 3b. An empty key is "no key" and must be refused, internal or not.
+$r = tool_execute('calculator', ['expression' => '2+2'],
+    ['api_key' => '', 'internal' => true]);
+$t->same('an empty key is refused even when internal', false, $r['ok']);
+
+// 4. Key present and granted -> allowed.
+$r = tool_execute('web_search', ['query' => 'php'],
+    ['api_key' => 'gsk_abc123',
+     'websearch_fetch' => static function (string $url): array {
+        return ['status' => 200, 'body' => json_encode([
+            'AbstractText' => 'PHP is a language.',
+            'AbstractURL' => 'https://example.com/php',
+            'AbstractSource' => 'PHP', 'Results' => [],
+        ])];
+    }]);
+$t->check('a granted key can call web_search', $r['ok'], (string) ($r['error'] ?? ''));
+
+// 5. A BYOK key (no matching api_keys row) is allowed, as before.
+$r = tool_execute('calculator', ['expression' => '2+2'], ['api_key' => 'visitor-key']);
+$t->check('a BYOK key is allowed', $r['ok'], (string) ($r['error'] ?? ''));
+
+// 6. The guard runs before the unknown-tool lookup, so an unkeyed external
+// caller gets the same generic refusal whatever tool it names.
+$r = tool_execute('any', [], []);
+$t->same('an unknown tool without a key is refused', false, $r['ok']);
+$t->check('an unknown tool without a key says no key', str_contains((string) $r['error'], 'no key'));
+
+// 7. An internal caller still gets the unknown-tool error, not a refusal.
+$r = tool_execute('any', [], ['internal' => true]);
+$t->same('an unknown tool for an internal caller is an unknown tool', false, $r['ok']);
+$t->check('an unknown tool for an internal caller says unknown tool',
+    str_contains((string) $r['error'], 'Unknown tool'));
+
+db_exec('DELETE FROM api_keys');
 
 // Run the full blind battle runner with the seeded local demo agents; the whole
 // pipeline (start_battle -> agent_run -> append turn -> steps) must not fatal and
