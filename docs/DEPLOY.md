@@ -62,16 +62,79 @@ Upload a **clean** database: no `-wal` / `-shm` sidecars (run a WAL checkpoint o
 Upload the project contents. FTP clients hide dotfiles, so **show hidden files** and
 ensure these are uploaded:
 
-- All `*.php` (root + `api/` + `includes/` + `tools/` + `migrations/` + `tests/`)
+- All `*.php` (root + `api/` + `includes/` + `tools/` + `migrations/`)
 - `assets/` (CSS/JS/SVG)
 - Dotfiles: `.env`, `.htaccess`, `uploads/.htaccess`, `includes/.htaccess`,
-  `migrations/.htaccess`, `tools/.htaccess`, `tests/.htaccess`
+  `migrations/.htaccess`, `tools/.htaccess`
 - `404.html`, `robots.txt`, `sitemap.xml`
 - `database.db` (built above)
 - `uploads/` **must exist and be writable by PHP** (vision/image battles upload here)
 
-`docs/`, `README.md`, `HANDOFF.md`, `.env.example` and the `database.db.bak-*` / `.env.bak-*`
-backups are **not** required on the server — leave them off (the backups are secret copies).
+### Upload allowlist — what must NOT go to the server
+
+These are development-only. Uploading them is not harmless: `tests/` and `docs/` contain
+the suite and the deploy notes, and `.claude/` contains agent configuration that has no
+business in a public web root.
+
+| Path | Why it must stay off the server |
+|---|---|
+| `.claude/` | Agent config, skills, local settings. Not needed at runtime; may contain local-only paths. |
+| `tests/` | The regression suite. `tests/run.php` is CLI-only, but the directory has no reason to be web-reachable. |
+| `docs/` | Deploy notes, launch copy, internal docs. Contains no secrets, but it is not part of the site. |
+| `tools/` | Background scripts (`bt_refresh.php` etc.). Run by cron, not by the web. |
+| `README.md`, `HANDOFF.md`, `.env.example` | Not required at runtime. `.env.example` is a template, not a config. |
+| `database.db.bak-*`, `.env.bak-*` | Secret copies of the database and the credentials. Never upload these. |
+| `live_models.json` | Local scratch from a model sync. Regenerated, not shipped. |
+| `frontend/` | The archived Next.js copy. It is a different deployment target and is not served by this app. |
+
+The per-directory `.htaccess` deny rules (`includes/`, `migrations/`, `tools/`, `tests/`,
+`storage/`) are a second line of defence, not a substitute for the allowlist. A file that
+should not exist on the server should not be uploaded in the first place.
+
+## Backup and rollback
+
+**Take a backup before every deploy that touches the schema or the code.** The database
+is the only thing on the server that cannot be regenerated from the repository.
+
+```bash
+# On the host, before uploading anything:
+cd ~/domains/chataiopensource.com/public_html
+mkdir -p ~/backups
+sqlite3 database.db ".backup ~/backups/database-$(date +%Y%m%d-%H%M%S).db"
+```
+
+`sqlite3 .backup` is the correct way to copy a live SQLite database — it is consistent
+even while the site is serving traffic. A plain `cp database.db` can capture a torn file
+if a write lands mid-copy. Use `cp` only as a fallback, and only after a WAL checkpoint.
+
+Verify the backup is real before you rely on it:
+
+```bash
+sqlite3 ~/backups/database-<timestamp>.db "SELECT COUNT(*) FROM votes;"
+sqlite3 ~/backups/database-<timestamp>.db "PRAGMA integrity_check;"   # must say: ok
+```
+
+**Rollback.** Two independent things can need rolling back, and they are not the same
+operation:
+
+1. **Code rollback** — re-upload the previous release's files. The database is untouched.
+2. **Database rollback** — restore the backup over `database.db`:
+
+   ```bash
+   cd ~/domains/chataiopensource.com/public_html
+   cp ~/backups/database-<timestamp>.db database.db
+   rm -f database.db-wal database.db-shm
+   ```
+
+   Removing the `-wal`/`-shm` sidecars matters. A stale WAL against a restored database
+   file will replay old transactions over the restored copy and silently corrupt it.
+
+Migrations are additive and idempotent, so a code rollback does **not** require a
+database rollback. `php migrate.php` re-running applies 0 migrations; `php migrate.php
+--reset` clears the applied-ledger and re-applies everything, and is safe because every
+migration is written to be re-runnable. It does not drop data.
+
+Keep at least the last three backups. Keep them **outside** the web root.
 
 ## Verify on the host
 
@@ -96,6 +159,94 @@ backups are **not** required on the server — leave them off (the backups are s
    (`database.db-wal`/`-shm`) can lock or vanish mid-request. Set
    `CHATAIOPS_DB_JOURNAL=delete` in `.env` in that case.
 
+## Post-upload exposure checks
+
+Run these **after** uploading, before you touch any live credential. Every one of them
+must return 403 or 404. A 200 on any of these is a stop-the-line failure: it means a
+secret, a source file, or the database is publicly readable.
+
+```bash
+for u in \
+  "https://chataiopensource.com/.env" \
+  "https://chataiopensource.com/database.db" \
+  "https://chataiopensource.com/migrate.php" \
+  "https://chataiopensource.com/includes/db.php" \
+  "https://chataiopensource.com/includes/cost_guard.php" \
+  "https://chataiopensource.com/includes/api_keys.php" \
+  "https://chataiopensource.com/migrations/20261216_api_keys.sql" \
+  "https://chataiopensource.com/migrations/20261216_usage_cost.sql" \
+  "https://chataiopensource.com/tests/run.php" \
+  "https://chataiopensource.com/tools/bt_refresh.php" ; do
+  printf "%-70s %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u")"
+done
+```
+
+| Target | Expected | Why it matters |
+|---|---|---|
+| `/.env` | 403/404 | Every provider key, the admin password, the Razorpay secret. |
+| `/database.db` | 403/404 | The whole database: votes, conversations, supporter emails, delete tokens. |
+| `/migrate.php` | 403 | CLI-only tool. It is guarded by `PHP_SAPI !== 'cli'`, but the 403 must hold. |
+| `/includes/*.php` | 403/404 | Source code. `includes/` has its own `.htaccess` plus a root rewrite to 404. |
+| `/migrations/*.sql` | 403/404 | Schema and migration SQL. `.sql` is denied by the root `<FilesMatch>`. |
+| `/tests/run.php` | 403/404 | The regression suite. Must not be web-reachable. |
+| `/tools/*.php` | 403/404 | Background scripts. |
+
+Also confirm the response body is empty for anything that returns 403 — a 403 that still
+echoes the file's contents is not a denial. And confirm the security headers from
+`.htaccess` are present on a normal page.
+
+## Test-mode end-to-end run (before live keys)
+
+**Do this with Razorpay TEST keys and the TEST webhook secret.** Never point the live
+site at live keys until a full test-mode pass has succeeded. The code has no
+test/live branching — test mode is entirely a matter of which keys are in `.env` — so
+this is a `.env` swap, not a code change.
+
+1. **Put the test credentials in `.env`** on the server:
+
+   ```
+   RAZORPAY_KEY_ID=rzp_test_...
+   RAZORPAY_KEY_SECRET=...
+   RAZORPAY_WEBHOOK_SECRET=<the TEST secret from the Razorpay dashboard>
+   ```
+
+   The webhook secret is a *separate* secret from the API key secret. It comes from
+   Razorpay → Settings → Webhooks. `api/donation_webhook.php` returns **503** while it
+   is unset, so a missing webhook secret shows up as a hard failure rather than a
+   silent one.
+
+2. **Create a test order** through the real UI (`/support.php` → donate), and confirm
+   the Razorpay checkout opens in test mode and the order is recorded:
+
+   ```bash
+   sqlite3 database.db "SELECT order_id, amount_paise, purpose FROM payment_orders ORDER BY id DESC LIMIT 5;"
+   ```
+
+3. **Pay it** with a Razorpay test card. No real money moves.
+
+4. **Confirm the webhook fired** and the supporter row was created:
+
+   ```bash
+   sqlite3 database.db "SELECT id, email, amount_paise, refunded FROM supporters ORDER BY id DESC LIMIT 5;"
+   sqlite3 database.db "SELECT order_id, amount_paise FROM payment_orders ORDER BY id DESC LIMIT 5;"
+   ```
+
+   The supporter row must appear. A `payment_orders` row with no matching supporter row
+   means the webhook was rejected — check the signature secret first, then the event
+   type.
+
+5. **Confirm the access code works** — the supporter's code should redeem and lift the
+   free-chat limit.
+
+6. **Confirm the delete link works** — the supporter self-service delete URL from the
+   confirmation email should remove the row and report the supporter as refunded.
+
+7. **Only then** swap in the live keys and the live webhook secret, and re-run step 2
+   with a real payment.
+
+If any step fails, fix it in test mode. Do not "just try it live" — a live key with a
+broken webhook path means a real payment that records no supporter.
+
 ## Cron (recommended)
 
 Add a scheduled cron on Hostinger:
@@ -114,11 +265,19 @@ keeps the schema current. If you enable the background Bradley-Terry refresh
 - Vote → reveal → feedback works; the leaderboard updates.
 - `POST /api/admin.php` login works with the new password.
 - `/.env` and `/database.db` return 403.
-- Both Monetag ad tags are present: the nap5k tag on every page, and the 5gvci tag on the
-  reference pages (about/blog/faq/datasets/how-it-works/leaderboard/search/privacy/terms/model),
+- The 5gvci ad tag is present on the reference pages
+  (about/blog/faq/datasets/how-it-works/leaderboard/search/privacy/terms/model) and
   absent from battle/admin pages.
+- `GET /api/funding_stats.php` → 200 with `Cache-Control: public, max-age=30`.
+- `GET /supporters.php` → 200.
+- `php migrate.php --status` → 0 pending.
 
 ## Rollback
+
+See **Backup and rollback** above. In short: code rollback is a re-upload of the previous
+release; database rollback is restoring the pre-deploy backup over `database.db` and
+removing the `-wal`/`-shm` sidecars. Migrations are additive, so a code rollback does not
+need a database rollback.
 
 Keep a pre-truncate local copy of `database.db` (**outside** the web root) so you can
 restore production data if a launch goes wrong.
