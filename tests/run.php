@@ -2518,6 +2518,24 @@ $t->same('a budget above the ceiling yields a cap of 0', 0.0, cost_guard_cap());
 putenv('CHATAIOPS_DAILY_BUDGET_USD=100000');
 $t->same('a budget at the ceiling is accepted', 100000.0, cost_guard_cap());
 
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1e5');
+$t->same('a scientific-notation budget at the ceiling is accepted', 100000.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=100000.01');
+$t->same('a budget just over the ceiling yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=0x1A');
+$t->same('a hex budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1_000');
+$t->same('an underscore-separated budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=INF');
+$t->same('a non-finite budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=+5');
+$t->same('a signed budget is accepted', 5.0, cost_guard_cap());
+
 if ($restoreBudget === false) {
     putenv('CHATAIOPS_DAILY_BUDGET_USD');
 } else {
