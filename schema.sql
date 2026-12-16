@@ -619,3 +619,81 @@ CREATE TABLE IF NOT EXISTS paid_orders (
 );
 
 CREATE INDEX IF NOT EXISTS idx_paid_orders_email ON paid_orders(email);
+
+-- API key permissions, quotas and usage logging (see 20261216_api_keys.sql).
+-- The api_keys table is authoritative for what the server's own provider keys
+-- may do. A key is matched by PREFIX rather than by full value: one row can
+-- cover several tools, and an operator can rotate the suffix in .env without
+-- needing a migration. A key that matches no row is BYOK - the visitor's own
+-- key, used for one request and never written to the database.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prefix TEXT NOT NULL UNIQUE,
+    allowed_tools TEXT NOT NULL DEFAULT '',
+    quota_usd_per_day REAL NOT NULL DEFAULT 0 CHECK (quota_usd_per_day >= -1),
+    spend_usd_today REAL NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(prefix);
+
+-- One row per tool call made with a server key. BYOK calls are deliberately
+-- NOT recorded here: a visitor's own key must never be written to the
+-- database, and its spend is the visitor's, not the operator's.
+CREATE TABLE IF NOT EXISTS api_key_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key_prefix TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_key_usage_prefix ON api_key_usage(key_prefix);
+CREATE INDEX IF NOT EXISTS idx_api_key_usage_created ON api_key_usage(created_at);
+
+-- Daily spend ledger for the cost guard (see 20261216_usage_cost.sql). One
+-- row per UTC day, holding the spend so far and the cap that applied to it.
+-- The guard reads and writes this row on every paid call, so the budget check
+-- is a single indexed read instead of a scan over the whole llm_usage ledger.
+CREATE TABLE IF NOT EXISTS cost_guard_daily (
+    day TEXT PRIMARY KEY,
+    spend_usd REAL NOT NULL DEFAULT 0,
+    calls INTEGER NOT NULL DEFAULT 0,
+    cap_usd REAL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Budget alerts: one row per threshold crossing, so an operator can see that
+-- the guard fired without having to reconstruct it from the ledger.
+CREATE TABLE IF NOT EXISTS cost_guard_alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    threshold_pct INTEGER NOT NULL,
+    spend_usd REAL NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_cost_guard_alerts_day ON cost_guard_alerts(day);
+
+-- Supporters: voluntary gifts that fund the arena. amount_paise is integer
+-- paise so no float rounding ever touches money. delete_token stores a
+-- SHA-256 hash; the plaintext is emailed once and never stored.
+CREATE TABLE IF NOT EXISTS supporters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    display_name TEXT NOT NULL DEFAULT '',
+    email TEXT,
+    amount_paise INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    source TEXT NOT NULL DEFAULT 'manual',
+    public_ok INTEGER NOT NULL DEFAULT 0,
+    consent_at DATETIME,
+    delete_token TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_supporters_public ON supporters(public_ok, created_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_source_delete
+    ON supporters(source, delete_token)
+    WHERE delete_token IS NOT NULL;

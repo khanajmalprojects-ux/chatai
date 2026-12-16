@@ -2078,6 +2078,24 @@ $t->check('each funding tier has label and paise keys', array_reduce($tiers, fun
     return $carry && array_key_exists('label', $tier) && array_key_exists('paise', $tier);
 }, true));
 
+// Deduplication: a second call with the same (source, delete_token) must
+// return the same row id, not create a duplicate.
+$dupId = funding_record_supporter([
+    'display_name' => 'Test Supporter',
+    'email'        => 'test@example.com',
+    'amount_paise' => 5000,
+    'currency'     => 'INR',
+    'source'       => 'manual',
+    'public_ok'    => 0,
+    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+    'delete_token' => $token,
+]);
+$t->check(
+    'funding_record_supporter dedupes on identical (source, delete_token)',
+    $dupId === $supporterId,
+    'expected same id ' . $supporterId . ' but got ' . var_export($dupId, true)
+);
+
 $failed = count($t->failures);
 $total = $t->passed + $failed;
 echo "\n" . str_repeat('-', 62) . "\n";

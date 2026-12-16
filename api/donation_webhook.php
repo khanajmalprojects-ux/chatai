@@ -58,26 +58,46 @@ if ($paymentId === '') {
     json_response(['ok' => false, 'error' => 'Payment entity is missing an id.'], 400);
 }
 
-// Idempotency: funding_record_supporter() hashes the delete_token (here the
-// payment id) with SHA-256 before storing it, so the same check applies.
+// Idempotency: the unique index idx_supporters_source_delete
+// (source, delete_token WHERE delete_token IS NOT NULL) is the authoritative
+// guard. INSERT-then-check-pattern: if the constraint fires, no row is
+// created and changes() === 0; re-SELECT confirms the existing row.
 $deleteHash = hash('sha256', $paymentId);
-$existing = db_row(
-    "SELECT id FROM supporters WHERE source = 'razorpay' AND delete_token = ?",
-    [$deleteHash]
-);
-if ($existing !== null) {
-    json_response(['ok' => true, 'duplicate' => true, 'payment_id' => $paymentId]);
-}
 
-$supporterId = funding_record_supporter([
-    'display_name' => $name !== '' ? $name : $email,
-    'email'        => $email,
-    'amount_paise' => $amountPaise,
-    'currency'     => $currency,
-    'source'       => 'razorpay',
-    'public_ok'    => 0,
-    'consent_at'   => gmdate('Y-m-d\TH:i:s\Z'),
-    'delete_token' => $paymentId,
+$pdo = db();
+$stmt = $pdo->prepare(
+    "INSERT OR IGNORE INTO supporters
+        (display_name, email, amount_paise, currency, source, public_ok, consent_at, delete_token)
+     VALUES (?, ?, ?, ?, 'razorpay', 0, ?, ?)"
+);
+$stmt->execute([
+    $name !== '' ? $name : $email,
+    $email !== '' ? $email : null,
+    $amountPaise,
+    $currency,
+    gmdate('Y-m-d\TH:i:s\Z'),
+    $deleteHash,
 ]);
 
-json_response(['ok' => true, 'supporter_id' => $supporterId, 'payment_id' => $paymentId, 'order_ref' => $orderRef]);
+$changes = (int) $stmt->rowCount();
+if ($changes === 0) {
+    // The unique constraint fired — the row already exists.
+    $row = db_row(
+        "SELECT id FROM supporters WHERE source = 'razorpay' AND delete_token = ?",
+        [$deleteHash]
+    );
+    json_response([
+        'ok'         => true,
+        'duplicate'  => true,
+        'payment_id' => $paymentId,
+    ], 200);
+}
+
+// $changes === 1: new row created; read back its id.
+$supporterId = (int) $pdo->lastInsertId();
+json_response([
+    'ok'           => true,
+    'supporter_id' => $supporterId,
+    'payment_id'   => $paymentId,
+    'order_ref'    => $orderRef,
+]);
