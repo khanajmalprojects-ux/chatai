@@ -57,6 +57,32 @@ if (!function_exists('websearch_active_provider')) {
     }
 }
 
+if (!function_exists('websearch_paid_cost')) {
+    /**
+     * The estimated cost in USD of a search against the ACTIVE provider.
+     * 0 when the active provider is free (DuckDuckGo) or no paid provider is
+     * configured - charging for a free search would inflate the operator's
+     * recorded spend and trip the global cap on searches that cost nothing.
+     */
+    function websearch_paid_cost(): float
+    {
+        $slug = websearch_active_provider();
+        if ($slug === null) {
+            return 0.0;
+        }
+        foreach (websearch_providers() as $p) {
+            if ($p['slug'] === $slug) {
+                if ($p['free']) {
+                    return 0.0;
+                }
+                $raw = trim((string) env('CHATAIOPS_WEBSEARCH_COST_USD', '0.005'));
+                return is_numeric($raw) && (float) $raw > 0 ? (float) $raw : 0.0;
+            }
+        }
+        return 0.0;
+    }
+}
+
 if (!function_exists('websearch_default_fetch')) {
     /** @return array{status:int,body:string} */
     function websearch_default_fetch(string $url, array $headers = [], ?array $post = null): array

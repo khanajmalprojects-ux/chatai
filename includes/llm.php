@@ -10,6 +10,11 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/provider_health.php';
 require_once __DIR__ . '/cost_guard.php';
+// api_keys.php loads db.php and cost_guard.php (both already loaded above) and
+// only defines functions - no include-time DB access - so it is safe to pull in
+// here: llm_log_usage() records chat spend per key and the llm_* key helpers
+// need its byok_key(). No include cycle: api_keys.php loads nothing back.
+require_once __DIR__ . '/api_keys.php';
 
 /**
  * chataiopensource - unified LLM provider client.
@@ -670,6 +675,19 @@ if (!function_exists('llm_log_usage')) {
         try {
             if (function_exists('cost_guard_record')) {
                 cost_guard_record($usd);
+            }
+        } catch (Throwable $e) {
+            // Never break a conversation over a spend counter.
+        }
+        // Per-key quota: charge this server key for the chat spend. BYOK calls
+        // already early-returned above, and api_key_record_call() is itself a
+        // no-op for a BYOK key, so a visitor's key is never recorded.
+        try {
+            if (function_exists('api_key_record_call')) {
+                $key = llm_api_key($model);
+                if ($key !== '') {
+                    api_key_record_call($key, 'chat', $usd);
+                }
             }
         } catch (Throwable $e) {
             // Never break a conversation over a spend counter.

@@ -571,6 +571,31 @@ if (!function_exists('tool_execute')) {
             $ok = false;
             $output = '';
         }
+        if ($ok) {
+            // Record the call's cost. web_search is the only tool with a real
+            // marginal cost (the operator's Tavily/Serper/Brave key); the
+            // others cost 0 but are still recorded so the usage ledger shows
+            // WHICH tools a key called.
+            try {
+                $cost = 0.0;
+                if ($name === 'web_search') {
+                    $cost = websearch_paid_cost();
+                }
+                // The operator's search key paid for this query whoever
+                // triggered it, so the global cap must see it - including for
+                // a BYOK visitor.
+                if ($name === 'web_search' && $cost > 0) {
+                    cost_guard_record($cost);
+                }
+                // Per-key quota. A BYOK key is a no-op inside
+                // api_key_record_call().
+                if (array_key_exists('api_key', $ctx)) {
+                    api_key_record_call((string) ($ctx['api_key'] ?? ''), $name, $cost);
+                }
+            } catch (Throwable $e) {
+                // Recording must never break the tool call.
+            }
+        }
         return [
             'ok' => $ok,
             'output' => truncate(clean_text($output, 6000), (int) $ctx['max_output']),

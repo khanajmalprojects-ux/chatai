@@ -3172,6 +3172,225 @@ $t->same('the daily reset clears the spend', 0.0, api_key_quota('gsk_abc')['spen
 db_exec('DELETE FROM api_key_usage');
 db_exec('DELETE FROM api_keys');
 
+$t->group('api keys: spend recording wiring');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM cost_guard_daily');
+db_exec("INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day, key_hash, reset_day)
+        VALUES ('gsk_', 'web_search,calculator', 5, '', '')");
+
+$fakeFetch = static function (string $url): array {
+    return ['status' => 200, 'body' => json_encode([
+        'AbstractText' => 'PHP is a language.',
+        'AbstractURL' => 'https://example.com/php',
+        'AbstractSource' => 'PHP', 'Results' => [],
+    ])];
+};
+
+// The cost of a search depends on the ACTIVE provider. This deployment runs
+// DuckDuckGo (free), so the expected cost is 0 - assert against the helper's
+// own value rather than a hardcoded 0.005, so the test stays correct when a
+// paid provider IS configured.
+$searchCost = websearch_paid_cost();
+
+// A server key's web_search is charged to that key's quota AND to the
+// global guard (the operator's search key paid for it either way).
+$r = tool_execute('web_search', ['query' => 'php'],
+    ['api_key' => 'gsk_abc', 'websearch_fetch' => $fakeFetch]);
+$t->check('a server-key web_search succeeds', $r['ok'], (string) ($r['error'] ?? ''));
+$t->same('the server key is charged the search cost', $searchCost,
+    api_key_quota('gsk_abc')['spend']);
+$t->same('the usage ledger records the tool', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ? AND tool = ?',
+    ['gsk_', 'web_search']
+)['n']);
+$guardRow = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+$t->same('the global guard sees the search spend', $searchCost,
+    $guardRow !== null ? (float) $guardRow['spend_usd'] : 0.0);
+
+// A BYOK visitor's web_search is charged to the GLOBAL guard (the operator's
+// search key paid for it) but NOT to any key's quota.
+db_exec('DELETE FROM cost_guard_daily');
+$r = tool_execute('web_search', ['query' => 'php'],
+    ['api_key' => 'visitor-key', 'websearch_fetch' => $fakeFetch]);
+$t->check('a BYOK web_search succeeds', $r['ok'], (string) ($r['error'] ?? ''));
+$guardRow = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+$t->same('a BYOK web_search increments the global guard', $searchCost,
+    $guardRow !== null ? (float) $guardRow['spend_usd'] : 0.0);
+$t->same('a BYOK web_search is not charged to any key quota', 0, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ?',
+    ['visitor-key']
+)['n']);
+
+// A zero-cost tool is still recorded, so the ledger shows which tools a key
+// called.
+$r = tool_execute('calculator', ['expression' => '2+2'], ['api_key' => 'gsk_abc']);
+$t->check('a calculator call succeeds', $r['ok']);
+$t->same('a zero-cost tool is recorded in the usage ledger', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ? AND tool = ?',
+    ['gsk_', 'calculator']
+)['n']);
+
+// A free provider must not be charged. websearch_paid_cost() is 0 for
+// DuckDuckGo, and the guard must stay at 0 for a free search.
+$t->same('a free provider costs nothing', 0.0, websearch_paid_cost());
+
+// The PAID path. This deployment runs DuckDuckGo, so every assertion above
+// compared against a cost of 0 - which means the cost_guard_record() branch
+// in tool_execute() was never actually exercised. Configure Tavily for the
+// duration of this block so the paid path runs for real: a paid search must
+// charge the global guard AND the key's quota, and a BYOK paid search must
+// charge the global guard but NOT any key's quota.
+$tavilyVar = 'CHATAIOPS_TAVILY_API_KEY';
+$restoreTavily = getenv($tavilyVar);
+$restoreTavilyEnv = $_ENV[$tavilyVar] ?? null;
+$restoreTavilyServer = $_SERVER[$tavilyVar] ?? null;
+putenv($tavilyVar . '=test-tavily-key');
+$_ENV[$tavilyVar] = 'test-tavily-key';
+$_SERVER[$tavilyVar] = 'test-tavily-key';
+
+$tavilyFetch = static function (string $url, array $headers = [], ?array $post = null): array {
+    return ['status' => 200, 'body' => json_encode([
+        'results' => [[
+            'url' => 'https://example.com/php',
+            'title' => 'PHP is a language.',
+            'content' => 'PHP is a language.',
+        ]],
+    ])];
+};
+
+$paidCost = websearch_paid_cost();
+$t->check('a paid provider has a non-zero cost', $paidCost > 0, 'cost=' . $paidCost);
+
+db_exec('DELETE FROM cost_guard_daily');
+$r = tool_execute('web_search', ['query' => 'php'],
+    ['api_key' => 'gsk_abc', 'websearch_fetch' => $tavilyFetch]);
+$t->check('a server-key paid web_search succeeds', $r['ok'], (string) ($r['error'] ?? ''));
+$guardRow = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+$t->same('a paid server-key search reaches the global guard', $paidCost,
+    $guardRow !== null ? (float) $guardRow['spend_usd'] : 0.0);
+$t->same('a paid server-key search is charged to the key quota', $paidCost,
+    api_key_quota('gsk_abc')['spend']);
+
+db_exec('DELETE FROM cost_guard_daily');
+$r = tool_execute('web_search', ['query' => 'php'],
+    ['api_key' => 'visitor-key', 'websearch_fetch' => $tavilyFetch]);
+$t->check('a BYOK paid web_search succeeds', $r['ok'], (string) ($r['error'] ?? ''));
+$guardRow = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+$t->same('a BYOK paid search reaches the global guard', $paidCost,
+    $guardRow !== null ? (float) $guardRow['spend_usd'] : 0.0);
+$t->same('a BYOK paid search is not charged to any key quota', 0, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ?',
+    ['visitor-key']
+)['n']);
+
+if ($restoreTavily === false) {
+    putenv($tavilyVar);
+} else {
+    putenv($tavilyVar . '=' . $restoreTavily);
+}
+if ($restoreTavilyEnv === null) {
+    unset($_ENV[$tavilyVar]);
+} else {
+    $_ENV[$tavilyVar] = $restoreTavilyEnv;
+}
+if ($restoreTavilyServer === null) {
+    unset($_SERVER[$tavilyVar]);
+} else {
+    $_SERVER[$tavilyVar] = $restoreTavilyServer;
+}
+
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM cost_guard_daily');
+
+$t->group('api keys: chat spend recording');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM cost_guard_daily');
+db_exec('DELETE FROM llm_usage');
+db_exec("INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day, key_hash, reset_day)
+        VALUES ('gsk_', 'chat', 5, '', '')");
+
+// llm_log_usage() must charge the SERVER key for chat spend. llm_api_key()
+// resolves it from the model's api_key_env_var (byok_key() is unset in the
+// suite, so a plain putenv() value is what the model call authenticates with)
+// - set it here, then restore it exactly the way the budget tests handle
+// CHATAIOPS_DAILY_BUDGET_USD, so the suite stays .env-independent.
+$testKeyVar = 'CHATAIOPS_LLM_LOG_TEST_KEY';
+$testKeyVal = 'gsk_chat_test_key';
+$restoreKey = getenv($testKeyVar);
+$restoreKeyEnv = $_ENV[$testKeyVar] ?? null;
+$restoreKeyServer = $_SERVER[$testKeyVar] ?? null;
+putenv($testKeyVar . '=' . $testKeyVal);
+$_ENV[$testKeyVar] = $testKeyVal;
+$_SERVER[$testKeyVar] = $testKeyVal;
+
+// Non-local model carrying explicit prices so llm_cost_per_million() is
+// settled on the array, not the models table. 800/400 chars estimate to
+// 200/100 tokens. At $1.00/$3.00 per 1M that is
+// 200/1e6*1 + 100/1e6*3 = 0.0005 - a value that survives the 6dp rounding
+// the recorder applies. (At $0.001/$0.001 the spend is 0.0000003, which
+// rounds to 0.0 and would assert nothing.)
+$testModel = [
+    'id' => 99999,
+    'name' => 'Test Model',
+    'provider' => 'groq',
+    'api_model_id' => 'test-model',
+    'api_endpoint' => 'https://api.test.example/v1',
+    'api_key_env_var' => $testKeyVar,
+    'input_price_per_1M' => 1.0,
+    'output_price_per_1M' => 3.0,
+];
+llm_log_usage($testModel, str_repeat('a', 800), str_repeat('b', 400));
+$t->same('chat spend is charged to the server key quota', 0.0005,
+    api_key_quota($testKeyVal)['spend']);
+$t->same('chat calls are recorded in the usage ledger', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ? AND tool = ?',
+    ['gsk_', 'chat']
+)['n']);
+$guardRow = db_row('SELECT spend_usd FROM cost_guard_daily WHERE day = ?', [cost_guard_day()]);
+$t->same('chat spend reaches the global guard', 0.0005,
+    $guardRow !== null ? (float) $guardRow['spend_usd'] : 0.0);
+$usageRow = db_row('SELECT COUNT(*) AS n FROM llm_usage WHERE model_id = ?', [99999]);
+$t->same('chat spend is recorded in the llm_usage ledger', 1,
+    $usageRow !== null ? (int) $usageRow['n'] : 0);
+
+// A BYOK call records nothing: llm_log_usage() early-returns for a visitor key.
+$GLOBALS['chataiops_byok_key'] = 'visitor-chat-key';
+llm_log_usage($testModel, str_repeat('a', 800), str_repeat('b', 400));
+unset($GLOBALS['chataiops_byok_key']);
+$t->same('a BYOK chat call is not charged to any key quota', 0, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ? AND tool = ?',
+    ['visitor-chat-key', 'chat']
+)['n']);
+$byokUsage = db_row('SELECT COUNT(*) AS n FROM llm_usage WHERE model_id = ?', [99999]);
+$t->same('a BYOK chat call is not recorded in the llm_usage ledger',
+    1, $byokUsage !== null ? (int) $byokUsage['n'] : 0);
+
+if ($restoreKey === false) {
+    putenv($testKeyVar);
+} else {
+    putenv($testKeyVar . '=' . $restoreKey);
+}
+if ($restoreKeyEnv === null) {
+    unset($_ENV[$testKeyVar]);
+} else {
+    $_ENV[$testKeyVar] = $restoreKeyEnv;
+}
+if ($restoreKeyServer === null) {
+    unset($_SERVER[$testKeyVar]);
+} else {
+    $_SERVER[$testKeyVar] = $restoreKeyServer;
+}
+
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM cost_guard_daily');
+db_exec('DELETE FROM llm_usage');
+
 $failed = count($t->failures);
 $total = $t->passed + $failed;
 echo "\n" . str_repeat('-', 62) . "\n";
