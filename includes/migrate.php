@@ -97,16 +97,10 @@ if (!function_exists('migrate_sqlite_binary')) {
         }
 
         // Windows: the POSIX paths above never match, so probe PATH for
-        // sqlite3.exe. `where.exe` is the Windows equivalent of `which`;
-        // the command string is fixed (no user input), so this is safe.
+        // sqlite3.exe. Scanning PATH avoids shelling out: a `where.exe ... 2>nul`
+        // redirection creates a literal file named "nul" when the shell is
+        // POSIX sh rather than cmd.exe.
         if (DIRECTORY_SEPARATOR === '\\') {
-            $where = @shell_exec('where.exe sqlite3 2>nul');
-            if (is_string($where) && trim($where) !== '') {
-                $first = trim(explode("\n", $where)[0]);
-                if ($first !== '' && is_executable($first)) {
-                    return $first;
-                }
-            }
             $pathEnv = getenv('PATH');
             if (is_string($pathEnv) && $pathEnv !== '') {
                 foreach (explode(PATH_SEPARATOR, $pathEnv) as $dir) {
