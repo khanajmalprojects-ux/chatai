@@ -40,9 +40,16 @@ if (!function_exists('api_key_lookup')) {
         }
         // substr() rather than LIKE: a prefix containing '_' or '%' would
         // otherwise act as a wildcard and match keys it was never meant to.
+        // length(prefix) > 0: an empty prefix would match every key, because
+        // substr(key, 1, 0) is the empty string.
+        // ORDER BY length(prefix) DESC: when prefixes overlap, the most
+        // specific one must win, not whichever row the planner returns first.
         $row = db_row(
             'SELECT id, prefix, allowed_tools, quota_usd_per_day, spend_usd_today
-               FROM api_keys WHERE substr(?, 1, length(prefix)) = prefix LIMIT 1',
+               FROM api_keys
+              WHERE length(prefix) > 0 AND substr(?, 1, length(prefix)) = prefix
+              ORDER BY length(prefix) DESC
+              LIMIT 1',
             [$key]
         );
         if ($row === null) {

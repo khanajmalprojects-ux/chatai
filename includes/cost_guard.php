@@ -38,8 +38,17 @@ if (!function_exists('cost_guard_cap')) {
      */
     function cost_guard_cap(): float
     {
-        $v = (float) env('CHATAIOPS_DAILY_BUDGET_USD', '0');
-        return is_finite($v) && $v > 0 ? $v : 0.0;
+        $raw = trim((string) env('CHATAIOPS_DAILY_BUDGET_USD', '0'));
+        // is_numeric, not a (float) cast: a cast partially parses typos such
+        // as "10usd" into 10.0, silently enabling spend the operator never
+        // asked for. Anything that is not a clean number is a cap of 0.
+        if (!is_numeric($raw)) {
+            return 0.0;
+        }
+        $v = (float) $raw;
+        // A value above the ceiling is a typo or a runaway, not a budget:
+        // "1e308" would otherwise disable the guard entirely.
+        return is_finite($v) && $v > 0 && $v <= 100000.0 ? $v : 0.0;
     }
 }
 
@@ -55,11 +64,21 @@ if (!function_exists('cost_guard_today')) {
         $row = db_row('SELECT day, spend_usd, calls, cap_usd FROM cost_guard_daily WHERE day = ?', [$day]);
         if ($row === null) {
             $cap = cost_guard_cap();
+            // ON CONFLICT DO NOTHING: two concurrent first-requests of a UTC
+            // day would otherwise both insert the same primary key, and the
+            // loser would raise a UNIQUE violation - a 500 on the chat path,
+            // which has no try/catch around this call.
             db_exec(
-                'INSERT INTO cost_guard_daily (day, spend_usd, calls, cap_usd) VALUES (?, 0, 0, ?)',
+                'INSERT INTO cost_guard_daily (day, spend_usd, calls, cap_usd) VALUES (?, 0, 0, ?)
+                 ON CONFLICT(day) DO NOTHING',
                 [$day, $cap > 0 ? $cap : null]
             );
-            return ['day' => $day, 'spend_usd' => 0.0, 'calls' => 0, 'cap_usd' => $cap > 0 ? $cap : null];
+            // Re-read: if another request inserted the row first, its values
+            // are the ones that count.
+            $row = db_row('SELECT day, spend_usd, calls, cap_usd FROM cost_guard_daily WHERE day = ?', [$day]);
+            if ($row === null) {
+                return ['day' => $day, 'spend_usd' => 0.0, 'calls' => 0, 'cap_usd' => $cap > 0 ? $cap : null];
+            }
         }
         return [
             'day' => (string) $row['day'],

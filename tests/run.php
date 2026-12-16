@@ -2462,6 +2462,237 @@ $t->check('helpers.php keeps the no-store default cache-control',
 $t->check('json_response accepts an optional cache-control parameter',
     strpos($helpersSource, '$cacheControl') !== false);
 
+/* ------------------------------------------------------------------ *
+ * Cost guard + API key permissions (Phase 1)
+ * ------------------------------------------------------------------ */
+
+$t->group('cost guard: budget cap validation');
+
+require_once $root . '/includes/cost_guard.php';
+require_once $root . '/includes/api_keys.php';
+
+$restoreBudget = getenv('CHATAIOPS_DAILY_BUDGET_USD');
+
+// A cap of 0 means "no paid calls at all", so an unset or malformed value
+// must land on 0 rather than on a partially-parsed number. (float) would
+// accept "10usd" as 10.0 and "1e308" as a number large enough to disable
+// the guard entirely.
+putenv('CHATAIOPS_DAILY_BUDGET_USD');
+$t->same('unset budget yields a cap of 0', 0.0, cost_guard_cap());
+$t->check('an unset budget blocks paid calls', cost_guard_exceeded());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=0');
+$t->same('a zero budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=-5');
+$t->same('a negative budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=abc');
+$t->same('a non-numeric budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=$10');
+$t->same('a currency-prefixed budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=10usd');
+$t->same('a trailing-unit budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1e308');
+$t->same('an absurdly large budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1e999');
+$t->same('an infinite budget yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=10.50');
+$t->same('a plain decimal budget is accepted', 10.5, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=0.25');
+$t->same('a fractional budget is accepted', 0.25, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD= 7 ');
+$t->same('a padded budget is accepted', 7.0, cost_guard_cap());
+
+// The ceiling: a value above it is a typo or a runaway, not a budget.
+putenv('CHATAIOPS_DAILY_BUDGET_USD=1000000');
+$t->same('a budget above the ceiling yields a cap of 0', 0.0, cost_guard_cap());
+
+putenv('CHATAIOPS_DAILY_BUDGET_USD=100000');
+$t->same('a budget at the ceiling is accepted', 100000.0, cost_guard_cap());
+
+if ($restoreBudget === false) {
+    putenv('CHATAIOPS_DAILY_BUDGET_USD');
+} else {
+    putenv('CHATAIOPS_DAILY_BUDGET_USD=' . $restoreBudget);
+}
+
+$t->group('cost guard: day row is race-safe');
+
+$day = cost_guard_day();
+db_exec('DELETE FROM cost_guard_daily WHERE day = ?', [$day]);
+db_exec('DELETE FROM cost_guard_alerts WHERE day = ?', [$day]);
+
+// The first call of a UTC day creates the row. A second concurrent caller
+// must not hit a UNIQUE violation on the same primary key.
+$first = cost_guard_today();
+$t->same('the day row is created on first use', $day, $first['day']);
+$t->same('a fresh day row starts at zero spend', 0.0, $first['spend_usd']);
+
+$second = cost_guard_today();
+$t->same('a second read of the day row does not throw', $day, $second['day']);
+$t->same('the day row is not duplicated', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM cost_guard_daily WHERE day = ?',
+    [$day]
+)['n']);
+
+// Re-creating an existing day must be a no-op, not an exception.
+db_exec('DELETE FROM cost_guard_daily WHERE day = ?', [$day]);
+cost_guard_today();
+$recreated = cost_guard_today();
+$t->same('re-creating an existing day row does not throw', $day, $recreated['day']);
+$t->same('re-creating an existing day row leaves one row', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM cost_guard_daily WHERE day = ?',
+    [$day]
+)['n']);
+
+$t->group('cost guard: recording spend');
+
+db_exec('DELETE FROM cost_guard_daily WHERE day = ?', [$day]);
+db_exec('DELETE FROM cost_guard_alerts WHERE day = ?', [$day]);
+
+$restoreBudget = getenv('CHATAIOPS_DAILY_BUDGET_USD');
+putenv('CHATAIOPS_DAILY_BUDGET_USD=10');
+
+cost_guard_record(0);
+$t->same('a zero-cost call is not recorded', 0.0, cost_guard_spend_today());
+
+cost_guard_record(1.5);
+$t->same('a paid call adds to the day spend', 1.5, cost_guard_spend_today());
+$t->same('a paid call increments the call count', 1, cost_guard_today()['calls']);
+
+cost_guard_record(0.25);
+$t->same('a second paid call accumulates', 1.75, cost_guard_spend_today());
+$t->same('a second paid call increments the call count', 2, cost_guard_today()['calls']);
+
+// 50% of a $10 cap is $5. The first crossing fires one alert.
+cost_guard_record(3.25);
+$t->same('spend crosses the 50% threshold', 5.0, cost_guard_spend_today());
+$t->same('the 50% threshold fires exactly one alert', 1, count(array_filter(
+    cost_guard_alerts_today(),
+    static fn (array $a): bool => $a['threshold_pct'] === 50
+)));
+
+cost_guard_record(0.01);
+$t->same('spend inside the same band fires no second 50% alert', 1, count(array_filter(
+    cost_guard_alerts_today(),
+    static fn (array $a): bool => $a['threshold_pct'] === 50
+)));
+
+if ($restoreBudget === false) {
+    putenv('CHATAIOPS_DAILY_BUDGET_USD');
+} else {
+    putenv('CHATAIOPS_DAILY_BUDGET_USD=' . $restoreBudget);
+}
+
+$t->group('api keys: prefix lookup');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+
+// A row with an empty prefix would match every key, because
+// substr(key, 1, 0) is the empty string. Such a row must never be selected.
+db_exec(
+    'INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day) VALUES (?, ?, ?)',
+    ['', 'web_search', 0]
+);
+$t->same('an empty prefix never matches a key', null, api_key_lookup('gsk_anything'));
+$t->same('an empty prefix grants no tools', [], api_key_tools('gsk_anything'));
+
+db_exec('DELETE FROM api_keys');
+
+// Overlapping prefixes: the longest one must win, so a specific row is not
+// shadowed by a shorter, more general one.
+db_exec(
+    'INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day) VALUES (?, ?, ?)',
+    ['sk-', 'web_search', 0]
+);
+db_exec(
+    'INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day) VALUES (?, ?, ?)',
+    ['sk-or-v1-', 'web_search,calculator', 0]
+);
+
+$longest = api_key_lookup('sk-or-v1-abc123');
+$t->check('the longest matching prefix wins', $longest !== null);
+$t->same('the longest matching prefix is the specific one', 'sk-or-v1-', $longest['prefix'] ?? '');
+$t->same('the longest matching prefix grants its own tools', ['web_search', 'calculator'], api_key_tools('sk-or-v1-abc123'));
+
+$short = api_key_lookup('sk-other-abc');
+$t->same('a key matching only the short prefix uses it', 'sk-', $short['prefix'] ?? '');
+
+$t->same('an unmatched key is BYOK', null, api_key_lookup('gsk_nothing'));
+$t->check('an unmatched key is reported as BYOK', api_key_is_byok('gsk_nothing'));
+$t->check('a matched key is not BYOK', !api_key_is_byok('sk-or-v1-abc123'));
+$t->same('an empty key is not BYOK', false, api_key_is_byok(''));
+
+$t->group('api keys: permissions and quotas');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec(
+    'INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day) VALUES (?, ?, ?)',
+    ['gsk_', 'web_search', 5]
+);
+
+$t->same('a granted tool is allowed', true, api_key_can_call('gsk_abc', 'web_search')['allowed']);
+$t->same('an ungranted tool is refused', false, api_key_can_call('gsk_abc', 'calculator')['allowed']);
+$t->same('an ungranted tool says why', 'tool not permitted', api_key_can_call('gsk_abc', 'calculator')['reason']);
+$t->same('a BYOK key is allowed', true, api_key_can_call('visitor-key', 'calculator')['allowed']);
+$t->same('a BYOK key is allowed because it is BYOK', 'byok', api_key_can_call('visitor-key', 'calculator')['reason']);
+$t->same('an empty key is refused', false, api_key_can_call('', 'web_search')['allowed']);
+
+// A blocked key (-1) is refused regardless of its tool list.
+db_exec('UPDATE api_keys SET quota_usd_per_day = -1 WHERE prefix = ?', ['gsk_']);
+$t->same('a blocked key is refused', false, api_key_can_call('gsk_abc', 'web_search')['allowed']);
+$t->same('a blocked key says why', 'key blocked', api_key_can_call('gsk_abc', 'web_search')['reason']);
+
+db_exec('UPDATE api_keys SET quota_usd_per_day = 5 WHERE prefix = ?', ['gsk_']);
+
+$t->group('api keys: recording calls');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec(
+    'INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day) VALUES (?, ?, ?)',
+    ['gsk_', 'web_search', 5]
+);
+
+api_key_record_call('gsk_abc', 'web_search', 1.25);
+$t->same('a server-key call is recorded', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ?',
+    ['gsk_']
+)['n']);
+$t->same('a server-key call adds to the key spend', 1.25, api_key_quota('gsk_abc')['spend']);
+
+// A BYOK call must never reach the database.
+api_key_record_call('visitor-key', 'web_search', 9.99);
+$t->same('a BYOK call is not recorded', 0, (int) db_row(
+    'SELECT COUNT(*) AS n FROM api_key_usage WHERE key_prefix = ?',
+    ['visitor-key']
+)['n']);
+$t->same('a BYOK call does not change any key spend', 1.25, api_key_quota('gsk_abc')['spend']);
+
+// The recorded row stores the stored prefix, never the presented key.
+$usageRow = db_row('SELECT key_prefix FROM api_key_usage LIMIT 1');
+$t->same('the usage row stores the prefix, not the full key', 'gsk_', (string) ($usageRow['key_prefix'] ?? ''));
+
+$t->group('api keys: daily reset');
+
+db_exec('UPDATE api_keys SET spend_usd_today = 3.5 WHERE prefix = ?', ['gsk_']);
+$t->same('spend is present before the reset', 3.5, api_key_quota('gsk_abc')['spend']);
+api_key_daily_reset();
+$t->same('the daily reset clears the spend', 0.0, api_key_quota('gsk_abc')['spend']);
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+
 $failed = count($t->failures);
 $total = $t->passed + $failed;
 echo "\n" . str_repeat('-', 62) . "\n";
