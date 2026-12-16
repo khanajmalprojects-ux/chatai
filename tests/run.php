@@ -634,6 +634,63 @@ $none->execute([999999]);
 $t->same('rowCount is 0 when nothing matched', 0, $none->rowCount());
 
 /* ------------------------------------------------------------------ *
+ * 7b. THE REGRESSION: the CliSqlite fallback must return rows
+ *
+ * The fallback shells out to `sqlite3 -json`, and -json emits one JSON
+ * document PER STATEMENT. runSelect() prepends "PRAGMA busy_timeout = 5000;"
+ * to every query, so the output was two documents - [{"timeout":5000}] and
+ * then the real rows - and json_decode() on the concatenation failed. Every
+ * SELECT through the fallback therefore returned [], which made every lookup
+ * look like "no such row": api_key_lookup() found no key, cost_guard_today()
+ * re-read nothing, and the whole Phase 1 permission layer silently degraded
+ * to "allow everything".
+ *
+ * The main suite runs on native PDO wherever it is available, so this can
+ * only be proven by driving the fallback directly - in a subprocess, because
+ * CliSqlite::instance() memoises one connection per process.
+ * ------------------------------------------------------------------ */
+
+$t->group('db: CliSqlite fallback returns rows (regression)');
+
+$cliProbeDb = sys_get_temp_dir() . '/chataiopensource-cliprobe-' . getmypid() . '.db';
+$cliProbeScript = sys_get_temp_dir() . '/chataiopensource-cliprobe.php';
+@unlink($cliProbeDb);
+@file_put_contents($cliProbeScript, <<<'PHP'
+<?php
+// argv: 1=root dir, 2=db path. Prints a JSON summary of the fallback's reads.
+require $argv[1] . '/includes/cli_sqlite.php';
+$db = new CliSqlite($argv[2]);
+$db->exec('CREATE TABLE probe (id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, body TEXT)');
+$db->exec("INSERT INTO probe (prefix, body) VALUES ('sk-', 'plain')");
+$db->exec("INSERT INTO probe (prefix, body) VALUES ('sk-or-v1-', 'line1
+line2')");
+
+$out = [];
+$out['all'] = $db->query('SELECT id, prefix, body FROM probe ORDER BY id')->fetchAll();
+$stmt = $db->prepare('SELECT id, prefix FROM probe WHERE substr(?, 1, length(prefix)) = prefix ORDER BY length(prefix) DESC LIMIT 1');
+$stmt->execute(['sk-or-v1-abc']);
+$out['longest'] = $stmt->fetch();
+$stmt->execute(['gsk_nothing']);
+$out['unmatched'] = $stmt->fetch();
+$out['count'] = $db->query('SELECT COUNT(*) AS n FROM probe')->fetch();
+echo json_encode($out);
+PHP);
+$cliProbeCmd = PHP_BINARY . ' ' . escapeshellarg($cliProbeScript)
+    . ' ' . escapeshellarg($root) . ' ' . escapeshellarg($cliProbeDb);
+$cliProbeRaw = (string) shell_exec($cliProbeCmd);
+$cliProbe = json_decode($cliProbeRaw, true);
+$t->check('the CliSqlite fallback probe ran', is_array($cliProbe), 'output: ' . substr($cliProbeRaw, 0, 200));
+if (is_array($cliProbe)) {
+    $t->same('the fallback returns every row', 2, count($cliProbe['all'] ?? []));
+    $t->same('the fallback returns the most specific prefix', 'sk-or-v1-', $cliProbe['longest']['prefix'] ?? null);
+    $t->same('the fallback returns no row for an unmatched key', false, $cliProbe['unmatched'] ?? null);
+    $t->same('the fallback returns an aggregate row', 2, (int) ($cliProbe['count']['n'] ?? 0));
+    $t->same('the fallback preserves a value containing a newline', "line1\nline2", $cliProbe['all'][1]['body'] ?? null);
+}
+@unlink($cliProbeDb);
+@unlink($cliProbeScript);
+
+/* ------------------------------------------------------------------ *
  * 8. Turns, history and voting
  * ------------------------------------------------------------------ */
 
@@ -2053,6 +2110,36 @@ $t->same('report reflects the member points', 6, $report['points']);
 $t->check('report carries a pool figure', is_int($report['pool_usd_cents']));
 $t->check('report carries a share figure', is_int($report['share_usd_cents']));
 
+// The pool env var gets the same validation as the daily budget: a (float)
+// cast would partially parse "10usd" and let "1e308" overflow the cents
+// conversion into a garbage member-facing figure.
+$restorePool = getenv('CHATAIOPS_REWARD_POOL_USD');
+$restorePoolEnv = $_ENV['CHATAIOPS_REWARD_POOL_USD'] ?? null;
+$restorePoolServer = $_SERVER['CHATAIOPS_REWARD_POOL_USD'] ?? null;
+putenv('CHATAIOPS_REWARD_POOL_USD=10usd');
+$t->same('a trailing-unit pool yields 0 cents', 0, rewards_pool_usd_cents());
+putenv('CHATAIOPS_REWARD_POOL_USD=1e308');
+$t->same('an absurdly large pool yields 0 cents', 0, rewards_pool_usd_cents());
+putenv('CHATAIOPS_REWARD_POOL_USD=-5');
+$t->same('a negative pool yields 0 cents', 0, rewards_pool_usd_cents());
+putenv('CHATAIOPS_REWARD_POOL_USD=25.50');
+$t->same('a plain decimal pool converts to cents', 2550, rewards_pool_usd_cents());
+if ($restorePool === false) {
+    putenv('CHATAIOPS_REWARD_POOL_USD');
+} else {
+    putenv('CHATAIOPS_REWARD_POOL_USD=' . $restorePool);
+}
+if ($restorePoolEnv === null) {
+    unset($_ENV['CHATAIOPS_REWARD_POOL_USD']);
+} else {
+    $_ENV['CHATAIOPS_REWARD_POOL_USD'] = $restorePoolEnv;
+}
+if ($restorePoolServer === null) {
+    unset($_SERVER['CHATAIOPS_REWARD_POOL_USD']);
+} else {
+    $_SERVER['CHATAIOPS_REWARD_POOL_USD'] = $restorePoolServer;
+}
+
 /* ------------------------------------------------------------------ *
  * Voluntary funding rails
  * ------------------------------------------------------------------ */
@@ -2603,6 +2690,95 @@ $t->same('re-creating an existing day row leaves one row', 1, (int) db_row(
     [$day]
 )['n']);
 
+/* The sequential calls above cannot prove race-safety: the pre-fix
+ * SELECT-then-plain-INSERT code passes them all, because nothing interleaves
+ * between the SELECT and the INSERT. The race only bites when two requests
+ * arrive together at the start of a UTC day - exactly when the row does not
+ * exist yet - and the loser raises "UNIQUE constraint failed" on the chat
+ * path, which has no try/catch around the guard.
+ *
+ * A barrier of parallel processes does NOT reproduce it either: SQLite
+ * serialises writers, so each worker's SELECT sees the row the previous one
+ * inserted and the window never opens (verified: 8 barrier-released workers
+ * pass against the pre-fix code). The deterministic way to open the window
+ * is to hold an exclusive write lock while a worker runs its SELECT, insert
+ * the day row ourselves - the competing request - then release the lock and
+ * let the worker's INSERT collide with it. */
+$t->group('cost guard: concurrent first-requests of a day');
+
+$raceDb = sys_get_temp_dir() . '/chataiopensource-race-' . getmypid() . '.db';
+$raceWorker = sys_get_temp_dir() . '/chataiopensource-race-worker.php';
+@unlink($raceDb);
+@copy($tmpDb, $raceDb);
+@file_put_contents($raceWorker, <<<'PHP'
+<?php
+// argv: 1=root dir, 2=db path. Prints OK <day> or FAIL <message>.
+putenv('CHATAIOPS_DB_PATH=' . $argv[2]);
+require $argv[1] . '/includes/env.php';
+require $argv[1] . '/includes/db.php';
+require $argv[1] . '/includes/cost_guard.php';
+try {
+    $row = cost_guard_today();
+    echo 'OK ' . $row['day'] . "
+";
+} catch (Throwable $e) {
+    echo 'FAIL ' . $e->getMessage() . "
+";
+}
+PHP);
+// Clear the copy so the worker's SELECT finds no day row.
+$raceClear = proc_open(
+    ['sqlite3', '-batch', $raceDb],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $racePipes
+);
+if (is_resource($raceClear)) {
+    fwrite($racePipes[0], 'DELETE FROM cost_guard_daily; DELETE FROM cost_guard_alerts;');
+    fclose($racePipes[0]);
+    fclose($racePipes[1]);
+    fclose($racePipes[2]);
+    proc_close($raceClear);
+}
+// Hold an exclusive lock: the worker's SELECT runs (and sees no row) while its
+// INSERT blocks. Then insert the day row ourselves - the competing request
+// that won the race - and release the lock so the worker's INSERT collides.
+$raceLock = new PDO('sqlite:' . $raceDb);
+$raceLock->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$raceLock->exec('PRAGMA journal_mode = WAL');
+$raceLock->exec('BEGIN EXCLUSIVE');
+$raceProc = proc_open(
+    [PHP_BINARY, $raceWorker, $root, $raceDb],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $raceWorkerPipes
+);
+$raceOut = '';
+$raceErr = '';
+if (is_resource($raceProc)) {
+    fclose($raceWorkerPipes[0]);
+    usleep(800000);
+    $raceLock->exec(
+        "INSERT INTO cost_guard_daily (day, spend_usd, calls, cap_usd) VALUES ('{$day}', 0, 0, NULL)"
+    );
+    $raceLock->exec('COMMIT');
+    $raceOut = trim((string) stream_get_contents($raceWorkerPipes[1]));
+    $raceErr = trim((string) stream_get_contents($raceWorkerPipes[2]));
+    fclose($raceWorkerPipes[1]);
+    fclose($raceWorkerPipes[2]);
+    proc_close($raceProc);
+} else {
+    $raceLock->exec('ROLLBACK');
+}
+$raceLock = null;
+$t->check('a racing first-request does not raise a UNIQUE violation',
+    str_starts_with($raceOut, 'OK'),
+    $raceOut . ' ' . $raceErr);
+$t->same('a racing first-request leaves exactly one day row', 1, (int) db_row(
+    'SELECT COUNT(*) AS n FROM cost_guard_daily WHERE day = ?',
+    [$day]
+)['n']);
+@unlink($raceDb);
+@unlink($raceWorker);
+
 $t->group('cost guard: recording spend');
 
 db_exec('DELETE FROM cost_guard_daily WHERE day = ?', [$day]);
@@ -2634,6 +2810,18 @@ $t->same('the 50% threshold fires exactly one alert', 1, count(array_filter(
 
 cost_guard_record(0.01);
 $t->same('spend inside the same band fires no second 50% alert', 1, count(array_filter(
+    cost_guard_alerts_today(),
+    static fn (array $a): bool => $a['threshold_pct'] === 50
+)));
+
+// Two concurrent calls can both observe spend below a threshold and both try
+// to fire its alert. The NOT EXISTS guard keeps one row per day/threshold
+// even when the crossing is attempted twice.
+db_exec('DELETE FROM cost_guard_alerts WHERE day = ?', [$day]);
+db_exec('UPDATE cost_guard_daily SET spend_usd = 4.99 WHERE day = ?', [$day]);
+cost_guard_record(0.02);
+cost_guard_record(0.02);
+$t->same('a repeated threshold crossing fires one alert', 1, count(array_filter(
     cost_guard_alerts_today(),
     static fn (array $a): bool => $a['threshold_pct'] === 50
 )));
@@ -2716,6 +2904,20 @@ $t->same('a blocked key is refused', false, api_key_can_call('gsk_abc', 'web_sea
 $t->same('a blocked key says why', 'key blocked', api_key_can_call('gsk_abc', 'web_search')['reason']);
 
 db_exec('UPDATE api_keys SET quota_usd_per_day = 5 WHERE prefix = ?', ['gsk_']);
+
+// A key at (or over) its daily quota is refused even for a granted tool. The
+// comparison is >=, so spend exactly equal to the quota already blocks.
+db_exec('UPDATE api_keys SET spend_usd_today = 4.99 WHERE prefix = ?', ['gsk_']);
+$t->same('a key just under its quota is allowed', true, api_key_can_call('gsk_abc', 'web_search')['allowed']);
+db_exec('UPDATE api_keys SET spend_usd_today = 5 WHERE prefix = ?', ['gsk_']);
+$t->same('a key at its quota is refused', false, api_key_can_call('gsk_abc', 'web_search')['allowed']);
+$t->same('a key at its quota says why', 'quota exceeded', api_key_can_call('gsk_abc', 'web_search')['reason']);
+db_exec('UPDATE api_keys SET spend_usd_today = 7.5 WHERE prefix = ?', ['gsk_']);
+$t->same('a key over its quota is refused', false, api_key_can_call('gsk_abc', 'web_search')['allowed']);
+
+// A quota of 0 means unlimited: spend never blocks the key.
+db_exec('UPDATE api_keys SET quota_usd_per_day = 0, spend_usd_today = 999 WHERE prefix = ?', ['gsk_']);
+$t->same('an unlimited-quota key is never refused for spend', true, api_key_can_call('gsk_abc', 'web_search')['allowed']);
 
 $t->group('api keys: recording calls');
 

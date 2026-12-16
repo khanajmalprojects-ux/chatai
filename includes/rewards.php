@@ -114,9 +114,16 @@ if (!function_exists('rewards_pool_usd_cents')) {
      */
     function rewards_pool_usd_cents(): int
     {
-        $pool = (float) env('CHATAIOPS_REWARD_POOL_USD', '0');
-        if ($pool < 0) {
-            $pool = 0.0;
+        // Same validation as the daily budget parser: a (float) cast would
+        // partially parse "10usd" as 10.0 and let "1e308" overflow the cents
+        // conversion into a garbage member-facing figure.
+        $raw = trim((string) env('CHATAIOPS_REWARD_POOL_USD', '0'));
+        if (!is_numeric($raw)) {
+            return 0;
+        }
+        $pool = (float) $raw;
+        if (!is_finite($pool) || $pool < 0 || $pool > 100000.0) {
+            return 0;
         }
         return (int) round($pool * 100);
     }

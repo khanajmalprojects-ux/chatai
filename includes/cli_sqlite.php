@@ -239,7 +239,18 @@ if (!class_exists('CliSqlite')) {
             if ($stdout === '' || $stdout === '[]') {
                 return [];
             }
-            $decoded = json_decode($stdout, true);
+            // The PRAGMA above is itself a statement, and under -json sqlite3
+            // emits one JSON document per statement: [{"timeout":5000}] for the
+            // pragma, then the real rows. json_decode() on the concatenation
+            // fails, so split into documents and take the LAST one - the one
+            // for our query. When the query matches nothing sqlite3 emits no
+            // second document, so a lone pragma document means an empty result.
+            $docs = preg_split('/\n(?=\[)/', $stdout) ?: [$stdout];
+            $lastDoc = trim((string) end($docs));
+            if (count($docs) === 1 && str_contains($lastDoc, '"timeout"')) {
+                return [];
+            }
+            $decoded = json_decode($lastDoc, true);
             return is_array($decoded) ? $decoded : [];
         }
     }

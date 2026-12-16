@@ -137,9 +137,17 @@ if (!function_exists('cost_guard_record')) {
             foreach ([50, 80, 100] as $pct) {
                 $threshold = $cap * $pct / 100;
                 if ($before < $threshold && $after >= $threshold) {
+                    // NOT EXISTS: two concurrent calls can both observe spend
+                    // below the threshold and both try to fire the alert. The
+                    // guard keeps it to one row per day/threshold without
+                    // needing a unique index on the alerts table.
                     db_exec(
-                        'INSERT INTO cost_guard_alerts (day, threshold_pct, spend_usd) VALUES (?, ?, ?)',
-                        [$day, $pct, round($after, 6)]
+                        'INSERT INTO cost_guard_alerts (day, threshold_pct, spend_usd)
+                         SELECT ?, ?, ?
+                         WHERE NOT EXISTS (
+                             SELECT 1 FROM cost_guard_alerts WHERE day = ? AND threshold_pct = ?
+                         )',
+                        [$day, $pct, round($after, 6), $day, $pct]
                     );
                 }
             }
