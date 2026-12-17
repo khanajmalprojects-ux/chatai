@@ -10,9 +10,11 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ## 1. Deploy (per `docs/DEPLOY.md`)
 
-- [ ] **Deploy the current `main` to production.** Nothing from this build session
-      has been deployed. Follow `docs/DEPLOY.md` end to end — it covers backup,
-      rollback, upload allowlist, exposure checks, and the test-mode run.
+- [ ] **Deploy the current `main` to production.** Nothing from this build
+      session has been deployed. The first launch follows the **First install**
+      section of `docs/DEPLOY.md`; every release after that follows **Update a
+      live site**. Both paths cover backup, rollback, exposure checks and the
+      test-mode run (the test-mode run is first-install-only).
 - [ ] **Confirm the production DB is not wiped by the deploy.** The live
       `database.db` was rebuilt from `schema.sql` once already; the deploy must
       never overwrite it. Verify the file's mtime/size before and after.

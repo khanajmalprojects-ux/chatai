@@ -1,0 +1,68 @@
+# chataiopensource - upload directory.
+#
+# Unlike includes/ and migrations/, this directory MUST stay web-readable:
+# api/upload.php returns "uploads/<hash>.<ext>" URLs and the client renders
+# them with <img src>. So it is not denied - it is constrained to the image
+# types the uploader actually accepts, with everything else refused.
+#
+# The threat this addresses: the project directory is the document root, so
+# anything that lands in uploads/ is served by Apache. If a non-image ever got
+# written here (a crafted multipart, a misconfigured PHP upload handler, a
+# shared-host quirk), it would be served with its own content type. An
+# allow-list of extensions plus nosniff closes that off, and a .php in here
+# would otherwise execute rather than display.
+#
+# The defence in depth behind this: api/upload.php verifies the real MIME type
+# of the file (not the client-supplied one), and stores it as <sha256>.<ext>
+# with the extension derived from a fixed allow-list, so names are
+# content-addressed and unpredictable.
+
+# --- Refuse execution outright ------------------------------------------
+<FilesMatch "\.(?i:php|php[0-9]|phtml|phar|phps|pl|py|cgi|rb|sh|bash|so|htaccess|htpasswd)$">
+    Require all denied
+</FilesMatch>
+
+# --- Anything that is not a known image type is refused ------------------
+# Last matching directive wins in Apache, so the allow-list below re-permits
+# the image types after this blanket denial.
+<FilesMatch ".*">
+    Require all denied
+</FilesMatch>
+<FilesMatch "\.(?i:png|jpe?g|webp|gif)$">
+    Require all granted
+</FilesMatch>
+
+# --- Never interpret an upload as anything but its own type -------------
+# Without nosniff a file named .png but served as text/html could be navigated
+# to directly and run as a page in the site's origin.
+#
+# The Content-Type is pinned per extension rather than left to mod_mime. On a
+# minimal container there may be no mime.types at all, and Apache then serves
+# the file with NO Content-Type - which puts the browser back on content
+# sniffing, undoing nosniff. Deriving the type from the allow-listed extension
+# means the declared type is always an image type, and nosniff then makes it
+# authoritative. mod_headers is guarded, so a server without it still gets the
+# extension allow-list above; it just relies on its own mime.types.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+    Header always set Cache-Control "public, max-age=31536000, immutable"
+    # Uploaded content is never a top-level navigation target; it is an <img>.
+    Header always set Content-Disposition "inline"
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "\.(?i:png)$">
+        Header always set Content-Type "image/png"
+    </FilesMatch>
+    <FilesMatch "\.(?i:jpg|jpeg)$">
+        Header always set Content-Type "image/jpeg"
+    </FilesMatch>
+    <FilesMatch "\.(?i:webp)$">
+        Header always set Content-Type "image/webp"
+    </FilesMatch>
+    <FilesMatch "\.(?i:gif)$">
+        Header always set Content-Type "image/gif"
+    </FilesMatch>
+</IfModule>
+
+Options -Indexes -ExecCGI

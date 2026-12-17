@@ -1,0 +1,43 @@
+# Server connection details - read by scripts/deploy.sh and scripts/cron/*.sh.
+#
+# Copy this to scripts/deploy.conf and fill in the real values.
+# scripts/deploy.conf is gitignored and must never be committed.
+#
+# NEVER put secrets here that the deploy script would print to stdout.
+# The deploy script masks any value that looks like a key before printing it.
+#
+# For SSH: deploy.sh uses an SSH key (public key in Hostinger hPanel).
+# The private key lives in the SSH config file, not here.
+
+# --- Host --------------------------------------------------------------------
+HOST=
+PORT=22
+
+# SSH user on the host.
+USER=
+
+# Private key to use (absolute path). Leave empty to use the default
+# ~/.ssh/id_ed25519 or the key in ~/.ssh/config that matches HOST.
+SSH_KEY=
+
+# --- Remote paths ------------------------------------------------------------
+# The site's public_html directory, relative to the SSH home.
+REMOTE_SITE=~/public_html
+
+# Where backups and deploy logs live. Must be OUTSIDE public_html so a
+# rollback that overwrites public_html does not destroy the backups.
+BACKUP_DIR=~/backups
+LOG_DIR=~/logs
+
+# --- Health checks -----------------------------------------------------------
+# The live URL to poll after a deploy. REQUIRED - deploy.sh refuses to run
+# without it, and refuses any value other than https://chataiopensource.com.
+HEALTH_URL=https://chataiopensource.com
+# Seconds to wait for the health check to pass. 0 = don't wait.
+HEALTH_WAIT=60
+
+# --- Rollback ----------------------------------------------------------------
+# On failure, deploy.sh restores the pre-deploy snapshot of the code files
+# (never the database) and then prints the remote commands to restore the
+# database manually. Leave empty to skip the auto code-restore.
+ROLLBACK_ON_FAILURE=1

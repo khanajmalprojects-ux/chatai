@@ -16,7 +16,10 @@ config.php
 *.sqlite-journal
 database.db*
 backups/
-uploads/
+# uploads/ holds user images (never committed), but its .htaccess must ship -
+# it is what stops PHP from executing anything in that directory.
+uploads/*
+!uploads/.htaccess
 
 # Logs & scratch
 *.log
@@ -40,6 +43,10 @@ build/
 
 # Hostinger deploy tooling
 .hostinger/
+
+# Deploy automation: real server details (host, user, paths).
+# scripts/deploy.conf.example is the committed template.
+scripts/deploy.conf
 
 # Superpowers SDD workspace (ledger, briefs, review packages)
 .superpowers/

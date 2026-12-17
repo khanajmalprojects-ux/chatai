@@ -48,7 +48,17 @@ foreach ($args as $arg) {
 }
 
 $database = chataiopens_db_file();
-$backupDir = dirname($database) . DIRECTORY_SEPARATOR . 'backups';
+
+// Backups live outside public_html so a database backup cannot be downloaded
+// over HTTP and so a rollback that overwrites public_html does not destroy it.
+// Override with CHATAIOPS_BACKUP_DIR (absolute path, or relative to the
+// project root).
+$backupDir = env('CHATAIOPS_BACKUP_DIR');
+if ($backupDir === null || $backupDir === '') {
+    $backupDir = dirname(dirname($database)) . DIRECTORY_SEPARATOR . 'backups';
+} elseif ($backupDir[0] !== DIRECTORY_SEPARATOR && !preg_match('#^[A-Za-z]:[\\\\/]#', $backupDir)) {
+    $backupDir = dirname(dirname($database)) . DIRECTORY_SEPARATOR . $backupDir;
+}
 
 if (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
     fwrite(STDERR, "  FAIL  cannot create backup directory: {$backupDir}\n");
