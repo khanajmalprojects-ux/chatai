@@ -123,6 +123,12 @@ up() {
 }
 
 restore_code() {
+  # Nothing to restore if the failure happened before the snapshot was taken.
+  if [ -z "${SNAP:-}" ] || [ -z "${BACKUP_DB:-}" ]; then
+    echo
+    echo "[deploy] FAIL - the failure happened before the host was touched; nothing to restore"
+    return 0
+  fi
   echo
   echo "[deploy] FAIL - restoring the pre-deploy code snapshot (database is NOT touched)"
   ssh_cmd "set -e; tar -xzf '${SNAP}' -C '${REMOTE_SITE}' --exclude=./database.db --exclude=./.env --exclude=./uploads; echo 'code restored from ${SNAP}'"
@@ -163,7 +169,9 @@ fi
 step "2/5 build the release archive from the current commit"
 # Only TRACKED changes matter: an untracked file is not in the release, so it
 # cannot make the deployed code differ from the commit. "??" is untracked.
-TRACKED_CHANGES="$(git -C "$ROOT" status --porcelain | grep -vE '^\?\?')"
+# The `|| true` matters: grep exits 1 when it matches nothing, and that would
+# trip the ERR trap on a clean tree.
+TRACKED_CHANGES="$(git -C "$ROOT" status --porcelain | grep -vE '^\?\?' || true)"
 if [ -z "$TRACKED_CHANGES" ]; then
   say "working tree clean (no uncommitted tracked changes)"
 else
