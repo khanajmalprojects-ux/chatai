@@ -161,11 +161,14 @@ fi
 
 # 2. uncommitted-changes guard + build & verify the release archive -----------
 step "2/5 build the release archive from the current commit"
-if ! git -C "$ROOT" status --porcelain | grep -qE '^..'; then
-  say "working tree clean"
+# Only TRACKED changes matter: an untracked file is not in the release, so it
+# cannot make the deployed code differ from the commit. "??" is untracked.
+TRACKED_CHANGES="$(git -C "$ROOT" status --porcelain | grep -vE '^\?\?')"
+if [ -z "$TRACKED_CHANGES" ]; then
+  say "working tree clean (no uncommitted tracked changes)"
 else
   say "uncommitted tracked changes present:"
-  git -C "$ROOT" status --porcelain | sed 's/^/    /'
+  printf '%s\n' "$TRACKED_CHANGES" | sed 's/^/    /'
   if [ "$DRY_RUN" -eq 1 ]; then
     say "DRY RUN - a real deploy would abort here"
   else
