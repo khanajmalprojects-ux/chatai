@@ -4,6 +4,8 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import AdManager from "@/components/AdManager";
+import ConsentBanner from "@/components/ConsentBanner";
+import CookieSettingsLink from "@/components/CookieSettingsLink";
 import ToastProvider from "@/components/Toast";
 import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
@@ -87,6 +89,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <ToastProvider />
             {children}
             <AdManager />
+            <ConsentBanner />
           </main>
           <footer className="footer">
             <div className="footer-grid">
@@ -115,6 +118,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <div className="footer-bottom">
               <span>Chatai OpenSource © 2026</span>
               <span>Battle. Vote. Lead.</span>
+              <CookieSettingsLink />
             </div>
           </footer>
         </div>
