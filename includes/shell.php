@@ -75,6 +75,11 @@ if (!function_exists('csp_header')) {
             . "base-uri 'self'; "
             . "form-action 'self' https://checkout.razorpay.com";
         header('Content-Security-Policy: ' . $policy);
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: DENY');
+        header('X-XSS-Protection: 0');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header("Permissions-Policy: camera=(), microphone=(), geolocation=()");
     }
 }
 

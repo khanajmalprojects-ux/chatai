@@ -57,6 +57,13 @@
     Require all denied
 </FilesMatch>
 
+# Markdown docs (README, SECURITY, launch-copy, etc.) are developer-only.
+# The FilesMatch above already denies `.sql`, `.env`, `.bak` etc. — add `.md`
+# here so they are blocked too.
+<FilesMatch "\.md([.-]|$)">
+    Require all denied
+</FilesMatch>
+
 # --- Never serve the dev-server router -----------------------------------
 # router.php is only for `php -S` (which ignores this file); on Apache it
 # would render an empty 200, so deny it for parity with its self-deny.
