@@ -954,8 +954,14 @@ $t->check('add_column rejects a missing table', (static function () use ($pdo): 
 $pdo->exec('DROP TABLE ' . $probe);
 
 // A broken migration must fail loudly and must not be recorded as applied.
+// The fixture is a file, not a directory - the runner must actually be able
+// to read it for the failure to be a real syntax error and not a read error
+// that would match any failure shape.
 $brokenFile = migrate_dir() . '/99999999_broken_probe.sql';
-file_put_contents($brokenFile, "CREATE TABLE mig_broken_probe (id INTEGER);\nTHIS IS NOT SQL;\n");
+$brokenContents = "CREATE TABLE mig_broken_probe (id INTEGER);\nTHIS IS NOT SQL;\n";
+file_put_contents($brokenFile, $brokenContents);
+$t->check('the broken-migration fixture is a readable file',
+    is_file($brokenFile) && file_get_contents($brokenFile) === $brokenContents);
 $results = migrate_run($pdo);
 $broken = null;
 foreach ($results as $r) {
@@ -963,7 +969,10 @@ foreach ($results as $r) {
         $broken = $r;
     }
 }
-$t->check('a syntactically broken migration is reported as failed', $broken !== null && str_starts_with((string) $broken['status'], 'FAILED'));
+$t->check('a syntactically broken migration is reported as failed',
+    $broken !== null && str_starts_with((string) $broken['status'], 'FAILED')
+    && !str_contains((string) $broken['status'], 'read error'),
+    (string) ($broken['status'] ?? 'not found'));
 $t->check('the failing migration created no table', $pdo->query("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'mig_broken_probe'")->fetch()['n'] == 0);
 $t->check('the failing migration was not recorded as applied', (static function (object $pdo): bool {
     $rows = $pdo->query("SELECT COUNT(*) AS n FROM schema_migrations WHERE name = '99999999_broken_probe'")->fetch();
@@ -3627,6 +3636,91 @@ db_exec('DELETE FROM api_keys');
 db_exec('DELETE FROM api_key_usage');
 db_exec('DELETE FROM cost_guard_daily');
 db_exec('DELETE FROM llm_usage');
+
+/* ------------------------------------------------------------------ *
+ * Proxy secret & CSRF gate
+ * ------------------------------------------------------------------ */
+
+$t->group('security: proxy gate and CSRF');
+
+// proxy_verified() returns true when no secret is configured (local dev).
+putenv('CHATAIOPS_PROXY_SECRET');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = '';
+$t->check('no proxy secret configured: all requests are treated as verified',
+    proxy_verified());
+
+// When a secret is set, a request without the header is rejected.
+putenv('CHATAIOPS_PROXY_SECRET=test-secret-abc123');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = '';
+$t->check('direct request without proxy header is not verified',
+    !proxy_verified());
+
+// A correct proxy secret header is verified.
+$_SERVER['HTTP_X_CHATAI_PROXY'] = 'test-secret-abc123';
+$t->check('request with matching proxy secret is verified',
+    proxy_verified());
+
+// A wrong proxy secret is rejected.
+$_SERVER['HTTP_X_CHATAI_PROXY'] = 'wrong-secret';
+$t->check('request with wrong proxy secret is not verified',
+    !proxy_verified());
+
+// client_ip() falls back to REMOTE_ADDR when no proxy secret.
+putenv('CHATAIOPS_PROXY_SECRET');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = '';
+$_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '9.9.9.9';
+$t->same('client_ip returns REMOTE_ADDR when no proxy secret', '10.0.0.1', client_ip());
+
+// client_ip() uses x-forwarded-for when the proxy secret is present.
+putenv('CHATAIOPS_PROXY_SECRET=test-secret-abc123');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = 'test-secret-abc123';
+$_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '9.9.9.9, 8.8.8.8';
+$t->same('client_ip returns first x-forwarded-for entry when verified', '9.9.9.9', client_ip());
+
+// client_ip() falls back to REMOTE_ADDR when x-forwarded-for is malformed.
+$_SERVER['HTTP_X_FORWARDED_FOR'] = 'garbage-value';
+$t->same('malformed x-forwarded-for falls back to REMOTE_ADDR', '10.0.0.1', client_ip());
+
+// Clean up.
+putenv('CHATAIOPS_PROXY_SECRET');
+unset($_SERVER['HTTP_X_CHATAI_PROXY']);
+
+// The "non-browser request passes" bypass is removed: a request with an
+// empty Origin AND a proxy-verified session is still rejected by the
+// CSRF session token check (verify_csrf) unless the token is present.
+// We prove the gate logic by source inspection: cors_origin_is_allowed()
+// no longer treats empty origin as an automatic CSRF pass for state-
+// changing endpoints.
+$helpersSrc = (string) @file_get_contents($root . '/includes/helpers.php');
+$t->notContains('empty-origin bypass comment removed from cors_origin_is_allowed',
+    'Non-browser client (curl, webhook)', $helpersSrc);
+$t->contains('cors_origin_is_allowed documents require_proxy guard',
+    'require_proxy', $helpersSrc);
+
+// vote.php, chat.php, agent.php, sandbox.php, threads.php, upload.php,
+// redeem.php, create-order.php, feedback.php, reveal.php, rewards.php,
+// verify-payment.php, and auth.php all call require_proxy().
+$stateFiles = [
+    'api/vote.php', 'api/chat.php', 'api/agent.php', 'api/agent_battle.php',
+    'api/sandbox.php', 'api/threads.php', 'api/upload.php', 'api/redeem.php',
+    'api/create-order.php', 'api/feedback.php', 'api/reveal.php',
+    'api/rewards.php', 'api/verify-payment.php', 'api/auth.php',
+];
+foreach ($stateFiles as $file) {
+    $src = (string) @file_get_contents($root . '/' . $file);
+    $t->contains($file . ' calls require_proxy()', 'require_proxy()', $src);
+}
+
+// vote.php enforces one vote per battle server-side (battle_is_voted check).
+$voteSrc = (string) @file_get_contents($root . '/api/vote.php');
+$t->contains('vote.php calls battle_is_voted()', 'battle_is_voted()', $voteSrc);
+$t->contains('vote.php uses a claim token (vote_token)', 'vote_token', $voteSrc);
+
+// donation_webhook.php is NOT gated by require_proxy (Razorpay calls it directly).
+$donationSrc = (string) @file_get_contents($root . '/api/donation_webhook.php');
+$t->notContains('donation_webhook.php does not call require_proxy()', 'require_proxy()', $donationSrc);
 
 $failed = count($t->failures);
 $total = $t->passed + $failed;

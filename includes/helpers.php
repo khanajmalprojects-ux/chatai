@@ -204,7 +204,11 @@ if (!function_exists('client_ip')) {
      */
     function client_ip(): string
     {
-        if (proxy_verified()) {
+        // Only use x-forwarded-for when the proxy secret is configured AND
+        // verified. Without the secret, REMOTE_ADDR is the only trustworthy
+        // value — a direct request to the PHP host with a spoofed
+        // x-forwarded-for header must not affect the rate limit key.
+        if (proxy_verified() && proxy_secret() !== '') {
             $xff = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
             if ($xff !== '') {
                 $first = trim(explode(',', $xff)[0]);
