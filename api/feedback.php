@@ -27,6 +27,7 @@ if (!in_array($method, ['GET', 'POST'], true)) {
     header('Allow: GET, POST');
     json_error('Method not allowed. Use GET or POST.', 405);
 }
+require_proxy();
 
 if (!rate_limit('feedback_' . client_ip(), 30, 60)) {
     json_error('Rate limit exceeded. Please try again later.', 429);

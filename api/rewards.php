@@ -19,6 +19,7 @@ require_once __DIR__ . '/../includes/rewards.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     require_method('GET');
+    require_proxy();
     $memberId = rewards_normalize_member($_GET['member_id'] ?? null);
     if ($memberId === null) {
         json_error('A valid member_id is required.', 400);
@@ -27,6 +28,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
 }
 
 require_method('POST');
+require_proxy();
 
 $body = json_decode((string) file_get_contents('php://input'), true);
 $body = is_array($body) ? $body : [];

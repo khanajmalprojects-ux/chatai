@@ -21,6 +21,7 @@ require_once __DIR__ . '/../includes/websearch.php';
 require_once __DIR__ . '/../includes/imagegen.php';
 
 require_method('POST');
+require_proxy();
 
 $clientIp = get_client_ip();
 if (!rate_limit('chat_' . $clientIp, 20, 60)) {

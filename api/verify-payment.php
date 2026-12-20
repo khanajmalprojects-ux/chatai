@@ -18,6 +18,7 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/env.php';
 
 require_method('POST');
+require_proxy();
 
 $secret = env('RAZORPAY_KEY_SECRET');
 if ($secret === null || $secret === '') {

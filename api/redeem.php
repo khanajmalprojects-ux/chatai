@@ -15,6 +15,7 @@ require_once __DIR__ . '/../includes/usage.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_method('POST');
+require_proxy();
 
 if (!rate_limit('redeem_' . client_ip(), 10, 60)) {
     json_error('Rate limit exceeded. Please try again later.', 429);

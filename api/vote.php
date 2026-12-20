@@ -15,6 +15,7 @@ require_once __DIR__ . '/../includes/bt.php';
 require_once __DIR__ . '/../includes/helpers.php';
 
 require_method('POST');
+require_proxy();
 
 if (!rate_limit('vote_' . client_ip(), 30, 60)) {
     api_error('RATE_LIMIT', 'Rate limit exceeded. Please try again later.', 429, ['retry_after' => 60]);

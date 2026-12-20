@@ -14,6 +14,7 @@ require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_method('POST');
+require_proxy();
 
 $data = request_json();
 $action = (string) ($data['action'] ?? '');

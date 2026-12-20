@@ -194,9 +194,73 @@ if (!function_exists('chatai_read_json_body')) {
 }
 
 if (!function_exists('client_ip')) {
+    /**
+     * Return the effective client IP for rate-limit keying.
+     *
+     * When the request carries a valid proxy secret (x-chatai-proxy matches
+     * CHATAIOPS_PROXY_SECRET), x-forwarded-for is trusted and the first entry
+     * is used. Without the secret, only REMOTE_ADDR is used — a direct
+     * request to the PHP host with a spoofed x-forwarded-for is ignored.
+     */
     function client_ip(): string
     {
+        if (proxy_verified()) {
+            $xff = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+            if ($xff !== '') {
+                $first = trim(explode(',', $xff)[0]);
+                if ($first !== '' && filter_var($first, FILTER_VALIDATE_IP) !== false) {
+                    return $first;
+                }
+            }
+        }
         return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    }
+}
+
+if (!function_exists('proxy_secret')) {
+    function proxy_secret(): string
+    {
+        return (string) env('CHATAIOPS_PROXY_SECRET', '');
+    }
+}
+
+if (!function_exists('proxy_verified')) {
+    /**
+     * True when the request was forwarded by our Vercel proxy.
+     *
+     * The proxy sets the x-chatai-proxy header to the shared secret
+     * (CHATAIOPS_PROXY_SECRET, also in .env on the PHP host). A direct
+     * request to the PHP host will not carry this header and is therefore
+     * unverified. When the secret is unset (local dev, or not configured)
+     * every request is treated as verified so the app still works.
+     */
+    function proxy_verified(): bool
+    {
+        $secret = proxy_secret();
+        if ($secret === '') {
+            // No secret configured: treat as trusted (local dev).
+            return true;
+        }
+        $sent = (string) ($_SERVER['HTTP_X_CHATAI_PROXY'] ?? '');
+        return $sent !== '' && hash_equals($secret, $sent);
+    }
+}
+
+if (!function_exists('require_proxy')) {
+    /**
+     * Reject requests that did not come through our verified proxy.
+     *
+     * Call at the top of every state-changing endpoint (vote, chat, agent,
+     * sandbox, upload, redeem, create-order, feedback, threads). When the
+     * proxy secret is configured, any request without the correct header is
+     * blocked before it can touch the database.
+     */
+    function require_proxy(): void
+    {
+        if (proxy_verified()) {
+            return;
+        }
+        api_error('UNAUTHORIZED', 'Request must come through the authorized proxy.', 403);
     }
 }
 
@@ -601,10 +665,19 @@ if (!function_exists('cors_allowed_origins')) {
 }
 
 if (!function_exists('cors_origin_is_allowed')) {
+    /**
+     * @param string $origin
+     * @return bool
+     */
     function cors_origin_is_allowed(string $origin): bool
     {
         if ($origin === '') {
-            return true; // Non-browser client (curl, webhook) — nothing to compare.
+            // A request with no Origin header is not a cross-origin request.
+            // This is NOT a CSRF bypass: state-changing endpoints additionally
+            // require a valid CSRF token (see verify_csrf) and must pass
+            // require_proxy() so they only accept requests that came through
+            // the verified Vercel proxy.
+            return true;
         }
         if (in_array($origin, cors_allowed_origins(), true)) {
             return true;

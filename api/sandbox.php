@@ -152,6 +152,7 @@ if (!function_exists('sandbox_side_payload')) {
 // the browser choosing not to ask. Now a vote row must exist first.
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['reveal'])) {
     require_method('GET');
+    require_proxy();
     if (!rate_limit('sandbox_reveal_' . client_ip(), 60, 60)) {
         json_error('Rate limit exceeded. Please try again later.', 429);
     }
@@ -186,6 +187,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['reveal'])) {
 // so a script cannot farm votes against sessions nobody built.
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (($_GET['action'] ?? '') === 'vote' || (($_POST['action'] ?? '') === 'vote'))) {
     require_method('POST');
+    require_proxy();
     if (!rate_limit('sandbox_vote_' . client_ip(), 20, 3600)) {
         json_error('Rate limit exceeded. Please try again later.', 429);
     }
@@ -222,6 +224,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (($_GET['action'] ?? '')
 }
 
 require_method('POST');
+require_proxy();
 
 // A build runs two agents. Without a limit one visitor can burn the
 // operator's provider quota by looping builds, so this is capped per IP.
