@@ -1,5 +1,5 @@
 :root {
-  /* LMArena-style monochrome: flat surfaces, hairline borders, no shadows. */
+  /* Light theme — paper-first system */
   --bg: #ffffff;
   --surface: #ffffff;
   --surface-2: #f7f7f7;
@@ -10,20 +10,47 @@
   --muted-2: #a1a1a1;
   --border: #e5e5e5;
   --border-strong: #d4d4d4;
-  --accent: #000000;
+  --accent: #2563eb;   /* electric blue accent for links & CTAs */
   --accent-ink: #ffffff;
-  --accent-soft: #f4f4f4;
-  --danger: #c5221f;
-  --ok: #137333;
-  --warn: #b06000;
+  --accent-soft: rgba(37, 99, 235, 0.06);
+  --danger: #dc2626;
+  --ok: #16a34a;       /* green for success */
+  --warn: #f59e0b;      /* amber for warnings */
   --radius: 8px;
   --radius-lg: 10px;
-  --shadow: none;
   --shadow-md: none;
   --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.08);
-  --ring: rgba(0, 0, 0, 0.12);
+  --ring: rgba(255, 255, 255, 0.12);
   --header-h: 52px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --text-xl: 32px;
+  --text-lg: 20px;
+  --text-md: 14px;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --font-display: var(--font-sans);
+}
+[data-theme="dark"] {
+  --bg: #0d0d0d;
+  --surface: #0d0d0d;
+  --surface-2: #171717;
+  --surface-3: #262626;
+  --ink: #ededed;
+  --ink-2: #d4d4d4;
+  --muted: #8f8f8f;
+  --muted-2: #6b6b6b;
+  --border: #2a2a2a;
+  --border-strong: #3d3d3d;
+  --accent: #2563eb;
+  --accent-ink: #0d0d0d;
+  --accent-soft: rgba(37, 99, 235, 0.08);
+  --danger: #f28b82;
+  --ok: #81c995;
+  --warn: #fdd663;
+  --shadow: none;
+  --shadow-md: none;
+  --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --ring: rgba(255, 255, 255, 0.16);
 }
 
 [data-theme="dark"] {
@@ -62,8 +89,7 @@ body {
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
@@ -79,7 +105,8 @@ body {
 }
 
 ::selection {
-  background: var(--ring);
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
 a {
@@ -1610,19 +1637,19 @@ kbd {
   gap: 16px;
 }
 .lm-hero-title {
-  font-size: 42px;
+  font-size: clamp(32px, 4vw + 28px, 48px);
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.1;
   margin: 0;
-  color: var(--ink);
+  color: var(--accent);
 }
 .lm-hero-sub {
-  font-size: 17px;
+  font-size: clamp(15px, 1.5vw + 14px, 18px);
   color: var(--muted);
   max-width: 520px;
   line-height: 1.6;
-  margin: 0;
+  margin: 8px 0 24px;
 }
 .lm-hero-cards {
   display: flex;
@@ -1635,7 +1662,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 12px 18px;
@@ -1650,13 +1677,13 @@ kbd {
   white-space: nowrap;
 }
 .lm-hero-card:hover {
-  background: var(--surface-3);
+  background: var(--surface-2);
   border-color: var(--border-strong);
   text-decoration: none;
   transform: translateY(-2px);
 }
 .lm-hero-card-icon {
-  font-size: 18px;
+  font-size: 20px;
   flex-shrink: 0;
 }
 
@@ -1677,8 +1704,8 @@ kbd {
   scrollbar-width: none;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 .lm-arena-tabs::-webkit-scrollbar {
@@ -1694,19 +1721,19 @@ kbd {
   font-size: 13px;
   font-weight: 500;
   padding: 6px 14px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.14s var(--ease), color 0.14s var(--ease);
 }
 
 .lm-arena-tab:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: var(--surface-2);
   color: var(--ink);
 }
 
 .lm-arena-tab.active {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--bg);
   font-weight: 600;
 }

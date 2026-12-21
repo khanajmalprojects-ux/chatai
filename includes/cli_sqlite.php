@@ -188,6 +188,10 @@ if (!class_exists('CliSqlite')) {
             // timeout set in db.php never carries across statements. Re-assert it
             // here so a contended write waits up to 5s instead of failing
             // immediately with "database is locked".
+            // The PRAGMA busy_timeout line runs outside the BEGIN/COMMIT wrapper
+            // that migrate_exec_script() passes in, so it takes effect even while
+            // the transaction is open. The write statements are guarded by the
+            // transaction; this line is not, and would be meaningless anyway.
             fwrite($pipes[0], "PRAGMA busy_timeout = 5000;\n" . $sql . ";\nSELECT changes();\nSELECT last_insert_rowid();\n");
             fclose($pipes[0]);
             $stdout = stream_get_contents($pipes[1]);
