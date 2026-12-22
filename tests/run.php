@@ -3378,6 +3378,84 @@ $t->check('internal no-key web_search carries the result title', str_contains($r
 db_exec('DELETE FROM api_key_usage');
 db_exec('DELETE FROM cost_guard_daily');
 
+// I4 — UTC day-boundary rollover for per-key spend (P1.2). The daily cron
+// (tools/api_key_reset.php) is a hygiene job; correctness comes from the
+// lazy rollover in api_key_record_call() plus api_key_rollover_if_new_day(),
+// which must clear any row whose reset_day is an earlier UTC day BEFORE the
+// spend is read, so a new day never inherits yesterday's counter.
+$t->group('I4: UTC day-boundary rollover');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM cost_guard_daily');
+db_exec("INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day, key_hash, reset_day)
+        VALUES ('gsk_', 'web_search', 5, '', '')");
+
+// 1. Record a spend: the row gets today's UTC stamp.
+api_key_record_call('gsk_abc', 'web_search', 1.5);
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a recorded call stamps reset_day with the UTC day', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+$t->same('a recorded call adds to spend_usd_today', 1.5,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+// A same-day re-record accumulates; it must not re-stamp or roll.
+api_key_record_call('gsk_abc', 'web_search', 1.0);
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a same-day call accumulates on top of today', 2.5,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a same-day call keeps today stamp', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+// 2. Simulate the UTC day boundary by backdating reset_day to yesterday.
+$yesterday = gmdate('Y-m-d', strtotime('-1 day'));
+db_exec('UPDATE api_keys SET reset_day = ? WHERE prefix = ?', [$yesterday, 'gsk_']);
+$t->same('a stale reset_day reports 0 spend', 0.0, api_key_quota('gsk_abc')['spend']);
+
+// 3. A record on the new day rolls over: yesterday is not carried forward.
+api_key_record_call('gsk_abc', 'web_search', 2.0);
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a new-day record resets spend to the new amount', 2.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a new-day record re-stamps reset_day to today', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+db_exec('UPDATE api_keys SET reset_day = ? WHERE prefix = ?', [$yesterday, 'gsk_']);
+
+// 4. api_key_rollover_if_new_day() clears stale counters and stamps today.
+api_key_rollover_if_new_day();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('the rollover helper resets spend_usd_today to 0', 0.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('the rollover helper stamps reset_day to today', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+// 5. On the same day the helper must be a no-op: fresh spend is preserved.
+api_key_record_call('gsk_abc', 'web_search', 0.25);
+api_key_rollover_if_new_day();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a same-day rollover leaves fresh spend untouched', 0.25,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a same-day rollover keeps today stamp', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+// 6. api_key_daily_reset() is the cron path: day-aware and idempotent per day.
+api_key_daily_reset();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('the daily reset clears spend_usd_today', 0.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('the daily reset stamps reset_day to today', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+api_key_record_call('gsk_abc', 'web_search', 0.5);
+api_key_daily_reset();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a second blind reset wipes same-day spend', 0.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a second blind reset keeps today stamp', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM cost_guard_daily');
+
 // I3 — malformed/negative cost override (G8). With a paid provider active,
 // set CHATAIOPS_WEBSEARCH_COST_USD to 'abc' and '-1' and assert
 // websearch_paid_cost() === 0.0 for both. The code uses is_numeric() + (float)
