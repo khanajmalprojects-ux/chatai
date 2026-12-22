@@ -62,6 +62,7 @@ export default function ComparePage() {
         <select
           className="lm-model-select"
           value={idA}
+          aria-label="Model A"
           onChange={(e) => setIdA(Number(e.target.value))}
           disabled={loading}
         >
@@ -70,6 +71,7 @@ export default function ComparePage() {
         <select
           className="lm-model-select"
           value={idB}
+          aria-label="Model B"
           onChange={(e) => setIdB(Number(e.target.value))}
           disabled={loading}
         >
@@ -84,6 +86,7 @@ export default function ComparePage() {
           placeholder="Enter your prompt"
           rows={4}
           value={prompt}
+          aria-label="Enter your prompt"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

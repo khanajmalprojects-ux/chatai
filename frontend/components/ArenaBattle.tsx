@@ -207,6 +207,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
           placeholder={copy.placeholder}
           rows={4}
           value={prompt}
+          aria-label={copy.placeholder}
           maxLength={maxPrompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {

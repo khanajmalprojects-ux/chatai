@@ -62,6 +62,7 @@ export default function DirectChatPage() {
           placeholder="Enter your prompt"
           rows={4}
           value={prompt}
+          aria-label="Enter your prompt"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

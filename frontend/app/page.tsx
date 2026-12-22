@@ -257,6 +257,7 @@ export default function BattlePage() {
           placeholder="Enter your prompt"
           rows={4}
           value={prompt}
+          aria-label="Enter your prompt"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -271,6 +272,7 @@ export default function BattlePage() {
             <button
               type="button"
               className="lm-attach"
+              aria-label="Attach image"
               onClick={() => fileInputRef.current?.click()}
               disabled={busy || files.length >= 4}
             >
@@ -326,6 +328,7 @@ export default function BattlePage() {
           <BattleColumn
             label="A"
             content={tokenA}
+            images={battle?.turn.images_a}
             streaming={busy}
             showCopy={!busy}
             winner={revealInfo?.winner === "a"}
@@ -334,6 +337,7 @@ export default function BattlePage() {
           <BattleColumn
             label="B"
             content={tokenB}
+            images={battle?.turn.images_b}
             streaming={busy}
             showCopy={!busy}
             winner={revealInfo?.winner === "b"}
@@ -398,6 +402,7 @@ export default function BattlePage() {
 function BattleColumn({
   label,
   content,
+  images,
   streaming,
   showCopy,
   winner,
@@ -405,6 +410,7 @@ function BattleColumn({
 }: {
   label: string;
   content: string;
+  images?: string[];
   streaming: boolean;
   showCopy: boolean;
   winner: boolean;
@@ -420,6 +426,14 @@ function BattleColumn({
         {showCopy && content && <CopyButton text={content} label={`${label} response`} />}
       </div>
       <div className="lm-col-body" aria-live="polite" aria-atomic="false">
+        {images && images.length > 0 && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            {images.map((u) => (
+              // eslint-disable-next-line @next/next/no-img-element -- URLs come from provider/API responses and are intentionally not a fixed Next image host.
+              <img key={u} src={u} alt="" style={{ maxWidth: 160, borderRadius: 8, border: "1px solid var(--border)" }} />
+            ))}
+          </div>
+        )}
         {content || (
           streaming ? (
             <div className="lm-skeleton" aria-hidden="true" />

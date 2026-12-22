@@ -134,6 +134,7 @@ export default function AgentsPage() {
           <div className="lm-composer-actions">
             <select
               className="lm-model-select"
+              aria-label="Category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               disabled={busy}
@@ -193,6 +194,7 @@ export default function AgentsPage() {
               className="lm-vote-btn"
               onClick={() => submitVote(winner)}
               disabled={!!pendingVote}
+              aria-label={WINNER_LABEL[winner]}
             >
               {WINNER_LABEL[winner]}
             </button>
