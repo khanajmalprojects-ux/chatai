@@ -56,3 +56,6 @@ lint-*.txt
 
 # Superpowers SDD workspace (ledger, briefs, review packages)
 .superpowers/
+
+# Generated benchmark reports (regenerated weekly by tools/benchmark_run.php)
+docs/benchmarks/*.md
