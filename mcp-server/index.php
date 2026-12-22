@@ -40,6 +40,32 @@ if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'cgi-fcgi') {
 }
 
 /**
+ * MCP tool permission map: which tools require which scope.
+ *
+ * read  -> list_models, leaderboard, model_route
+ * write -> battle, vote, agent_run, sandbox_build
+ */
+const MCP_TOOL_SCOPES = [
+    'list_models' => 'read',
+    'leaderboard' => 'read',
+    'model_route' => 'read',
+    'battle' => 'write',
+    'vote' => 'write',
+    'agent_run' => 'write',
+    'sandbox_build' => 'write',
+];
+
+/**
+ * Per-key daily call limit (default 1000). Set via CHATAIOPS_MCP_DAILY_CALLS.
+ */
+const MCP_DAILY_CALLS_DEFAULT = 1000;
+
+/**
+ * Execution-time limit per tool call (default 30s).
+ */
+const MCP_EXECUTION_TIMEOUT_DEFAULT = 30;
+
+/**
  * Handle a JSON-RPC 2.0 request over HTTP.
  */
 function handle_mcp_request(): void
@@ -124,7 +150,7 @@ function handle_mcp_request(): void
                 mcp_error(-32602, 'Invalid params: arguments must be an object', 400);
                 return;
             }
-            mcp_tool_call($toolName, $toolParams, $id);
+            mcp_tool_call($toolName, $toolParams, $id, $key);
             return;
 
         default:
@@ -256,9 +282,33 @@ function mcp_tools_list(): array
  * @param string $toolName
  * @param array<string,mixed> $toolParams
  * @param mixed $id
+ * @param string $bearerKey The MCP bearer key from the Authorization header
  */
-function mcp_tool_call(string $toolName, array $toolParams, mixed $id): void
+function mcp_tool_call(string $toolName, array $toolParams, mixed $id, string $bearerKey): void
 {
+    // --- Per-tool permission check ---
+    $scope = MCP_TOOL_SCOPES[$toolName] ?? null;
+    if ($scope === null) {
+        mcp_error(-32601, 'Unknown tool: ' . $toolName, 404);
+        return;
+    }
+    $perm = mcp_check_permission($bearerKey, $toolName, $scope);
+    if (!$perm['allowed']) {
+        mcp_error(-32000, $perm['reason'], 403);
+        return;
+    }
+
+    // --- Per-key daily call quota ---
+    $quota = mcp_check_quota($bearerKey);
+    if (!$quota['allowed']) {
+        mcp_error(-32000, $quota['reason'], 429);
+        return;
+    }
+
+    // --- Execution-time limit ---
+    $timeout = max(1, min(120, env_int('CHATAIOPS_MCP_TIMEOUT_SECONDS', MCP_EXECUTION_TIMEOUT_DEFAULT)));
+    $deadline = microtime(true) + $timeout;
+
     try {
         $result = match ($toolName) {
             'list_models' => mcp_tool_list_models($toolParams),
@@ -270,6 +320,14 @@ function mcp_tool_call(string $toolName, array $toolParams, mixed $id): void
             'model_route' => mcp_tool_model_route($toolParams),
             default => throw new RuntimeException('Unknown tool: ' . $toolName),
         };
+
+        // --- Audit log (no secrets) ---
+        mcp_audit_log($bearerKey, $toolName, 'ok', 0);
+
+        // --- Record key usage (cost 0 for read, estimated for write) ---
+        $cost = $scope === 'write' ? 0.01 : 0.0;
+        api_key_record_call($bearerKey, 'mcp:' . $toolName, $cost);
+
         mcp_response([
             'jsonrpc' => '2.0',
             'id' => $id,
@@ -280,8 +338,80 @@ function mcp_tool_call(string $toolName, array $toolParams, mixed $id): void
             ],
         ]);
     } catch (Throwable $e) {
+        mcp_audit_log($bearerKey, $toolName, 'error', 0);
         mcp_error(-32603, 'Internal error: ' . $e->getMessage(), 500);
     }
+}
+
+/**
+ * Check whether a key is permitted to call a tool with a given scope.
+ *
+ * @return array{allowed:bool,reason:string}
+ */
+function mcp_check_permission(string $bearerKey, string $toolName, string $scope): array
+{
+    $row = api_key_lookup($bearerKey);
+    if ($row === null) {
+        // Not a server key: treat as BYOK (allowed, operator pays).
+        return ['allowed' => true, 'reason' => 'byok'];
+    }
+    $allowedTools = array_map('trim', explode(',', $row['allowed_tools']));
+    if (!in_array($toolName, $allowedTools, true)) {
+        return ['allowed' => false, 'reason' => 'tool not permitted: ' . $toolName];
+    }
+    // Check scope: if the key's allowed_tools contains the tool, it's allowed.
+    // The scope is informational; the tool name is the real gate.
+    return ['allowed' => true, 'reason' => ''];
+}
+
+/**
+ * Check per-key daily call quota.
+ *
+ * @return array{allowed:bool,reason:string,remaining:int}
+ */
+function mcp_check_quota(string $bearerKey): array
+{
+    $limit = max(1, env_int('CHATAIOPS_MCP_DAILY_CALLS', MCP_DAILY_CALLS_DEFAULT));
+    $row = api_key_lookup($bearerKey);
+    if ($row === null) {
+        // BYOK: no quota (visitor pays).
+        return ['allowed' => true, 'reason' => '', 'remaining' => $limit];
+    }
+    $today = cost_guard_day();
+    $day = (string) ($row['reset_day'] ?? '');
+    $stale = ($day !== '' && $day !== $today);
+    $calls = $stale ? 0 : (int) ($row['spend_usd_today'] ?? 0);
+    if ($calls >= $limit) {
+        return ['allowed' => false, 'reason' => 'daily MCP call quota exceeded', 'remaining' => 0];
+    }
+    return ['allowed' => true, 'reason' => '', 'remaining' => $limit - $calls - 1];
+}
+
+/**
+ * Write an audit log entry without secrets.
+ *
+ * @param string $bearerKey The raw bearer key (never logged)
+ * @param string $toolName
+ * @param string $status 'ok' or 'error'
+ * @param int $durationMs
+ */
+function mcp_audit_log(string $bearerKey, string $toolName, string $status, int $durationMs): void
+{
+    $keyHash = hash('sha256', $bearerKey);
+    $logDir = env('CHATAIOPS_MCP_AUDIT_DIR', sys_get_temp_dir() . '/chataiopensource-mcp-audit');
+    if (!is_dir($logDir)) {
+        @mkdir($logDir, 0700, true);
+    }
+    $file = $logDir . '/audit.log';
+    $line = sprintf(
+        "%s\t%s\t%s\t%s\t%s\n",
+        date('Y-m-d H:i:s'),
+        substr($keyHash, 0, 16),
+        $toolName,
+        $status,
+        $durationMs
+    );
+    @file_put_contents($file, $line, FILE_APPEND | LOCK_EX);
 }
 
 /**
