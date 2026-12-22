@@ -215,7 +215,20 @@ if (!function_exists('migrate_bootstrap_database')) {
                 $pdo = new PDO('sqlite:' . $file, null, null, [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 ]);
-                $pdo->exec((string) file_get_contents($schema));
+                // Wrap the whole schema load in a transaction so a mid-way
+                // failure leaves no partial database behind. A partial DB would
+                // block future runs because schema_migrations would exist but
+                // some tables would not.
+                $pdo->beginTransaction();
+                try {
+                    $pdo->exec((string) file_get_contents($schema));
+                    $pdo->commit();
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $e;
+                }
                 $pdo = null;
             } catch (Throwable $e) {
                 $pdo = null;

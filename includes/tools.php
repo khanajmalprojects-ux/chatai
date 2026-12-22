@@ -592,6 +592,27 @@ if (!function_exists('tool_execute')) {
                 if (array_key_exists('api_key', $ctx)) {
                     api_key_record_call((string) ($ctx['api_key'] ?? ''), $name, $cost);
                 }
+                // BYOK search cost attribution: when a BYOK visitor triggers a
+                // paid search, the operator's search key is spent. Record this
+                // in the llm_usage ledger so the spend is visible even though
+                // no server key is attributed.
+                if ($name === 'web_search' && $cost > 0 && !array_key_exists('api_key', $ctx)) {
+                    try {
+                        require_once __DIR__ . '/db.php';
+                        $pdo = get_db();
+                        $stmt = $pdo->prepare(
+                            'INSERT INTO llm_usage (model_id, tokens_in, tokens_out, est_cost_usd) VALUES (:mid, :tin, :tout, :cost)'
+                        );
+                        $stmt->execute([
+                            ':mid' => 0,
+                            ':tin' => 0,
+                            ':tout' => 0,
+                            ':cost' => round($cost, 6),
+                        ]);
+                    } catch (Throwable $e) {
+                        // Logging must never break a tool call.
+                    }
+                }
             } catch (Throwable $e) {
                 // Recording must never break the tool call.
             }
