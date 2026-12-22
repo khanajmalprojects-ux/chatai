@@ -291,6 +291,14 @@ if ($arena === 'search' && $turnIndex === 1) {
         $searchResults = $found['results'] ?? [];
         $block = websearch_grounding_block($searchResults);
         if ($block !== '') { $system = trim(($system !== null ? $system . "\n\n" : '') . $block); }
+        // The operator's search key paid for this query - but only a PAID
+        // provider costs anything. DuckDuckGo is free, so charging it would
+        // inflate the operator's recorded spend and trip the global cap on
+        // searches that cost nothing.
+        $cost = websearch_paid_cost();
+        if ($cost > 0 && $searchResults !== [] && function_exists('cost_guard_record')) {
+            cost_guard_record($cost);
+        }
     } catch (Throwable) { $searchResults = []; }
 }
 

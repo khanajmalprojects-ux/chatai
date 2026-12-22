@@ -3796,6 +3796,15 @@ $voteSrc = (string) @file_get_contents($root . '/api/vote.php');
 $t->contains('vote.php calls battle_is_voted()', 'battle_is_voted()', $voteSrc);
 $t->contains('vote.php uses a claim token (vote_token)', 'vote_token', $voteSrc);
 
+// The Search Arena calls websearch_query() directly, bypassing tool_execute(),
+// so it needs its own cost recording. Source assertion: the endpoint exits
+// via json_response() and cannot be driven in-process.
+$chatApiSrc = (string) @file_get_contents($root . '/api/chat.php');
+$t->contains('the search arena records its operator search cost',
+    'cost_guard_record($cost)', $chatApiSrc);
+$t->contains('the search arena charges only a paid provider',
+    'websearch_paid_cost()', $chatApiSrc);
+
 // donation_webhook.php is NOT gated by require_proxy (Razorpay calls it directly).
 $donationSrc = (string) @file_get_contents($root . '/api/donation_webhook.php');
 $t->notContains('donation_webhook.php does not call require_proxy()', 'require_proxy()', $donationSrc);
