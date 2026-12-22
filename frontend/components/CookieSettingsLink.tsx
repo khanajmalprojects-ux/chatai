@@ -12,19 +12,15 @@ export default function CookieSettingsLink() {
   if (!mounted) return <span className="cookie-settings-link">Cookie settings</span>;
 
   return (
-    <a
+    <button
+      type="button"
       className="cookie-settings-link"
-      href="javascript:void(0)"
+      style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "inherit", cursor: "pointer" }}
       onClick={() => {
-        try {
-          localStorage.removeItem("arena-consent");
-        } catch {
-          /* ignore */
-        }
-        window.location.reload();
+        window.dispatchEvent(new CustomEvent("arena:open-consent"));
       }}
     >
       Cookie settings
-    </a>
+    </button>
   );
 }

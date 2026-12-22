@@ -27,18 +27,21 @@ export default function ExplorerPage() {
       });
   }, []);
 
-  const points = useMemo(() => {
+  const { points, maxPrice, ratingMin, ratingMax } = useMemo(() => {
     const priced = models.filter(
       (m) =>
         typeof m.input_price_per_1M === "number" &&
         m.input_price_per_1M !== null &&
+        m.input_price_per_1M >= 0 &&
         (typeof m.rating === "number" || typeof m.elo_rating === "number"),
     );
-    if (priced.length === 0) return [];
+    if (priced.length === 0) {
+      return { points: [], maxPrice: 1, ratingMin: 1000, ratingMax: 1500 };
+    }
 
     const xs = priced.map((m) => m.input_price_per_1M as number);
-    const maxPrice = Math.max(...xs);
-    const finitePrice = maxPrice > 0 ? maxPrice : 1;
+    const highestPrice = Math.max(...xs);
+    const finitePrice = highestPrice > 0 ? highestPrice : 1;
 
     const rating = (m: ModelSummary) => (m.rating ?? m.elo_rating ?? 1000) as number;
     const ys = priced.map(rating);
@@ -53,18 +56,20 @@ export default function ExplorerPage() {
     };
     const y = (r: number) => PAD.t + (1 - (r - minY) / rangeY) * (H - PAD.t - PAD.b);
 
-    return priced.map((m) => ({ m, x: x(m.input_price_per_1M as number), y: y(rating(m)) }));
+    return {
+      points: priced.map((m) => ({ m, x: x(m.input_price_per_1M as number), y: y(rating(m)) })),
+      maxPrice: finitePrice,
+      ratingMin: minY,
+      ratingMax: maxY,
+    };
   }, [models, logScale]);
 
-  const maxPrice = models.reduce((mx, m) => Math.max(mx, typeof m.input_price_per_1M === "number" ? (m.input_price_per_1M as number) : 0), 0);
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
-  const xTicks = [0, 0.25, 0.5, 0.75, 1];
-
-  const ratingMax = Math.max(...models.map((m) => (m.rating ?? m.elo_rating ?? 1000) as number));
-  const ratingMin = Math.min(...models.map((m) => (m.rating ?? m.elo_rating ?? 1000) as number));
-
   const yTickLabel = (f: number) => Math.round(ratingMin + f * (ratingMax - ratingMin));
-  const xTickLabel = (f: number) => (f * maxPrice).toFixed(f * maxPrice < 0.1 ? 3 : 2);
+  const xTickLabel = (f: number) => {
+    const val = logScale ? Math.pow(10, f * Math.log10(1 + maxPrice)) - 1 : f * maxPrice;
+    return val.toFixed(val > 0 && val < 0.1 ? 3 : 2);
+  };
 
   return (
     <div className="lm-container">

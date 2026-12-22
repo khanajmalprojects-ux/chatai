@@ -19,6 +19,18 @@ require_proxy();
 $data = request_json();
 $action = (string) ($data['action'] ?? '');
 
+// Brute-force guard: limit failed login guesses and account creation per IP.
+$authLimits = [
+    'login' => [10, 60],
+    'register' => [5, 300],
+];
+if (isset($authLimits[$action])) {
+    [$max, $window] = $authLimits[$action];
+    if (!rate_limit('auth_' . $action . '_' . client_ip(), $max, $window)) {
+        json_error('Too many attempts. Please try again later.', 429);
+    }
+}
+
 switch ($action) {
     case 'register':
         $user = auth_register(

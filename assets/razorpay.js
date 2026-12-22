@@ -67,26 +67,44 @@
 
     function showSuccess(j) {
         result.hidden = false;
-        result.innerHTML =
-            '<p>' + (j.message || 'Payment verified. Thank you!') + '</p>' +
-            '<div class="access-code-box"><strong>Your access code</strong>' +
-            '<div class="access-code" id="access-code">' + j.code + '</div>' +
-            '<button type="button" class="button button-secondary" id="copy-code">Copy</button>' +
-            '</div>' +
-            '<p class="access-code-hint">Redeem it on the <a href="support.php">support page</a> or keep it safe — it unlocks unlimited chats on one device.</p>';
+        result.replaceChildren();
+
+        var msg = document.createElement('p');
+        msg.textContent = j.message || 'Payment verified. Thank you!';
+
+        var box = document.createElement('div');
+        box.className = 'access-code-box';
+        var title = document.createElement('strong');
+        title.textContent = 'Your access code';
+        var codeDiv = document.createElement('div');
+        codeDiv.className = 'access-code';
+        codeDiv.id = 'access-code';
+        codeDiv.textContent = String(j.code || '');
+        var copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'button button-secondary';
+        copyBtn.id = 'copy-code';
+        copyBtn.textContent = 'Copy';
+        box.append(title, codeDiv, copyBtn);
+
+        var hint = document.createElement('p');
+        hint.className = 'access-code-hint';
+        hint.append(document.createTextNode('Redeem it on the '));
+        var link = document.createElement('a');
+        link.href = 'support.php';
+        link.textContent = 'support page';
+        hint.append(link, document.createTextNode(' or keep it safe — it unlocks unlimited chats on one device.'));
+
+        result.append(msg, box, hint);
         form.hidden = true;
-        var copyBtn = document.getElementById('copy-code');
-        if (copyBtn) {
-            copyBtn.addEventListener('click', function () {
-                var codeEl = document.getElementById('access-code');
-                var range = document.createRange();
-                range.selectNodeContents(codeEl);
-                var sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-                copyBtn.textContent = 'Copied';
-            });
-        }
+        copyBtn.addEventListener('click', function () {
+            var range = document.createRange();
+            range.selectNodeContents(codeDiv);
+            var sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            copyBtn.textContent = 'Copied';
+        });
         // Re-show the form if the user clicks back onto the page.
         emailInput.value = '';
     }

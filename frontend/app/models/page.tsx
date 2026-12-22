@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
 import { ApiError, listModels } from "@/lib/api";
 import { SkeletonCards } from "@/components/Skeleton";
 import type { ModelSummary } from "@/lib/types";
@@ -34,7 +33,7 @@ export default function ModelsPage() {
     <div className="lm-container">
       <div className="lm-page-header">
         <h1 className="lm-page-title">Models</h1>
-        <p className="lm-page-sub">Every model in the arena — browse, compare, and dive into a model's record.</p>
+        <p className="lm-page-sub">Every model in the arena — browse, compare, and dive into a model&apos;s record.</p>
       </div>
 
       <div className="lm-lb-row">

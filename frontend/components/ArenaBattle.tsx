@@ -56,7 +56,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
     return () => abortRef.current?.abort();
   }, []);
 
-  const maxPrompt = config?.limits?.prompt_max ?? 4000;
+  const maxPrompt = config?.limits?.prompt_max_by_arena?.[slug] ?? config?.limits?.prompt_max ?? 4000;
 
   const uploadFiles = async (list: File[]): Promise<PendingFile[]> => {
     const fd = new FormData();
@@ -74,7 +74,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
     }
     const body = (await res.json()) as { media: { id: number }; media_all: { id: number }[] };
     const ids = body.media_all?.map((m) => m.id) ?? [body.media?.id].filter(Number);
-    return ids.map((id) => ({ id, name: list[ids.indexOf(id)]?.name ?? "image" }));
+    return ids.map((id, i) => ({ id, name: list[i]?.name ?? "image" }));
   };
 
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -137,6 +137,16 @@ export default function ArenaBattle({ slug }: { slug: string }) {
         setBattle(result);
         setTokenA(result.turn.response_a);
         setTokenB(result.turn.response_b);
+        if (result.degraded || !result.turn.response_a.trim() || !result.turn.response_b.trim()) {
+          const msg = result.turn.error_a && result.turn.error_b
+            ? "Both models failed to respond — voting is disabled for this turn."
+            : result.turn.error_a
+              ? `Model A failed to respond (${result.turn.error_a}) — voting is disabled for this turn.`
+              : result.turn.error_b
+                ? `Model B failed to respond (${result.turn.error_b}) — voting is disabled for this turn.`
+                : "One or both responses were incomplete — voting is disabled for this turn.";
+          setError(msg);
+        }
         setStatus("done");
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") return;
@@ -289,7 +299,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
                 onChange={(e) => setPreset(e.target.value)}
               >
                 {(config?.presets ?? []).map((p) => (
-                  <option key={p.slug} value={p.slug}>{p.name}</option>
+                  <option key={p.slug} value={p.slug}>{p.label ?? p.name ?? p.slug}</option>
                 ))}
               </select>
             </div>
@@ -346,7 +356,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
       )}
 
       {/* Vote bar */}
-      {status === "done" && battle && (
+      {status === "done" && battle && !battle.degraded && battle.turn.response_a.trim() !== "" && battle.turn.response_b.trim() !== "" && (
         <div className="lm-vote-bar">
           {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
             <button
@@ -360,6 +370,11 @@ export default function ArenaBattle({ slug }: { slug: string }) {
             </button>
           ))}
           {pendingVote && <span className="lm-vote-status">Recording…</span>}
+        </div>
+      )}
+      {status === "done" && battle && (battle.degraded || !battle.turn.response_a.trim() || !battle.turn.response_b.trim()) && (
+        <div className="lm-reveal-actions" style={{ marginTop: 12 }}>
+          <button type="button" className="lm-next-btn" onClick={nextBattle}>New battle</button>
         </div>
       )}
 
@@ -418,6 +433,7 @@ function BattleColumn({
         {images && images.length > 0 && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
             {images.map((u) => (
+              // eslint-disable-next-line @next/next/no-img-element -- URLs come from provider/API responses and are intentionally not a fixed Next image host.
               <img key={u} src={u} alt="" style={{ maxWidth: 160, borderRadius: 8, border: "1px solid var(--border)" }} />
             ))}
           </div>

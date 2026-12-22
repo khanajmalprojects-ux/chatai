@@ -101,7 +101,10 @@ if (!function_exists('db')) {
             return $pdo;
         }
 
-        if (!is_executable('/usr/bin/sqlite3') && !is_executable('/usr/local/bin/sqlite3')) {
+        $hasCliSqlite = is_executable('/usr/bin/sqlite3')
+            || is_executable('/usr/local/bin/sqlite3')
+            || (class_exists('CliSqlite') && CliSqlite::binary() !== null);
+        if (!$hasCliSqlite) {
             throw new RuntimeException('Could not open the SQLite database. Is the pdo_sqlite extension installed?');
         }
 

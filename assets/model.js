@@ -173,6 +173,13 @@
         }
     };
 
+    const escHtml = (value) => String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
     const updateCategoryStats = (categories) => {
         if (!els.categoryStats) return;
 
@@ -196,7 +203,7 @@
             return `
                 <div class="category-stat-row">
                     <div class="category-stat-header">
-                        <span class="category-name">${textCat(cat.category)}</span>
+                        <span class="category-name">${escHtml(textCat(cat.category))}</span>
                         <span class="category-stats-text">${formatNumber(cat.wins)}W / ${formatNumber(cat.losses)}L / ${formatNumber(cat.ties)}T · ${formatNumber(cat.battles)} battles · Elo ${formatNumber(cat.rating)}</span>
                     </div>
                     <div class="category-bar">
@@ -218,7 +225,7 @@
         };
         const badge = badges[outcome] || badges.tie;
         const opponent = battle.model_a.id === state.modelId ? battle.model_b : battle.model_a;
-        const vs = `vs ${opponent.name}`;
+        const vs = `vs ${opponent.name || 'Model'}`;
         const when = formatWhen(battle.voted_at || battle.timestamp);
         const detail = [
             textCat(battle.category),
@@ -229,11 +236,11 @@
         return `
             <div class="battle-item">
                 <div class="battle-item-main">
-                    <span class="battle-outcome" style="color: ${badge.color}">${badge.label}</span>
-                    <span class="battle-opponent">${vs}</span>
+                    <span class="battle-outcome" style="color: ${escHtml(badge.color)}">${escHtml(badge.label)}</span>
+                    <span class="battle-opponent">${escHtml(vs)}</span>
                 </div>
-                <p class="battle-prompt">${battle.prompt}</p>
-                <p class="battle-meta">${detail}</p>
+                <p class="battle-prompt">${escHtml(battle.prompt)}</p>
+                <p class="battle-meta">${escHtml(detail)}</p>
             </div>
         `;
     };

@@ -672,10 +672,18 @@ if (!function_exists('llm_cost_per_million')) {
      */
     function llm_cost_per_million(array $model): ?array
     {
-        if (array_key_exists('input_price_per_1M', $model)) {
+        $hasIn = array_key_exists('input_price_per_1M', $model);
+        $hasOut = array_key_exists('output_price_per_1M', $model);
+        if ($hasIn || $hasOut) {
+            if (!$hasIn || !$hasOut
+                || $model['input_price_per_1M'] === null || $model['input_price_per_1M'] === ''
+                || $model['output_price_per_1M'] === null || $model['output_price_per_1M'] === ''
+            ) {
+                return null;
+            }
             return [
-                'in' => (float) ($model['input_price_per_1M'] ?? 0),
-                'out' => (float) ($model['output_price_per_1M'] ?? 0),
+                'in' => max(0.0, (float) $model['input_price_per_1M']),
+                'out' => max(0.0, (float) $model['output_price_per_1M']),
             ];
         }
         $id = (int) ($model['id'] ?? 0);
@@ -688,12 +696,15 @@ if (!function_exists('llm_cost_per_million')) {
             $stmt = $pdo->prepare('SELECT input_price_per_1M, output_price_per_1M FROM models WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $id]);
             $row = $stmt->fetch();
-            if ($row === false) {
+            if ($row === false
+                || $row['input_price_per_1M'] === null || $row['input_price_per_1M'] === ''
+                || $row['output_price_per_1M'] === null || $row['output_price_per_1M'] === ''
+            ) {
                 return null;
             }
             return [
-                'in' => $row['input_price_per_1M'] !== null ? (float) $row['input_price_per_1M'] : 0.0,
-                'out' => $row['output_price_per_1M'] !== null ? (float) $row['output_price_per_1M'] : 0.0,
+                'in' => max(0.0, (float) $row['input_price_per_1M']),
+                'out' => max(0.0, (float) $row['output_price_per_1M']),
             ];
         } catch (Throwable $e) {
             return null;
@@ -829,7 +840,7 @@ if (!function_exists('llm_model_has_cost')) {
     {
         $costs = llm_cost_per_million($model);
         if ($costs === null) {
-            return false;
+            return true;
         }
         return $costs['in'] > 0 || $costs['out'] > 0;
     }
@@ -1366,8 +1377,10 @@ if (!function_exists('llm_check_circuit_breaker')) {
         $apiModelId = (string) ($model['api_model_id'] ?? '');
 
         try {
-            if (function_exists('health_is_circuit_open')) {
-                return health_is_circuit_open($modelId, $provider, $apiModelId);
+            if (function_exists('health_is_open') && health_is_open($modelId)) {
+                $secs = function_exists('health_seconds_left') ? health_seconds_left($modelId) : 0;
+                $wait = $secs > 0 ? ' (retry in ' . max(1, (int) ceil($secs / 60)) . ' min)' : '';
+                return 'Model "' . ($model['name'] ?? ($apiModelId !== '' ? $apiModelId : $provider)) . '" is temporarily cooling down' . $wait . '.';
             }
         } catch (Throwable $e) {
             // Don't break a call over a health check failure

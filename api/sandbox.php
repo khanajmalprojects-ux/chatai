@@ -235,13 +235,15 @@ if (!rate_limit('sandbox_build_' . client_ip(), 10, 3600)) {
 $body = json_decode((string) file_get_contents('php://input'), true);
 $body = is_array($body) ? $body : [];
 
+$sessionId = (string) ($body['session_id'] ?? '');
+$followup = trim((string) ($body['followup'] ?? ''));
 $prompt = validate_prompt((string) ($body['prompt'] ?? ''));
+if ($prompt === null && $followup !== '' && $sessionId !== '') {
+    $prompt = validate_prompt($followup, 6000);
+}
 if ($prompt === null) {
     json_error('A non-empty prompt is required.', 422);
 }
-
-$sessionId = (string) ($body['session_id'] ?? '');
-$followup = trim((string) ($body['followup'] ?? ''));
 $modelARequest = $body['model_a'] ?? null;
 $modelBRequest = $body['model_b'] ?? null;
 

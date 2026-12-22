@@ -23,6 +23,40 @@ if (!class_exists('CliSqlite')) {
             $this->file = $file;
         }
 
+        public static function binary(): ?string
+        {
+            static $resolved = false;
+            static $bin = null;
+            if ($resolved) {
+                return $bin;
+            }
+            $resolved = true;
+            foreach (['/usr/bin/sqlite3', '/usr/local/bin/sqlite3'] as $candidate) {
+                if (@is_file($candidate) && @is_executable($candidate)) {
+                    $bin = $candidate;
+                    return $bin;
+                }
+            }
+            $pathEnv = getenv('PATH');
+            if (is_string($pathEnv) && $pathEnv !== '') {
+                $names = DIRECTORY_SEPARATOR === '\\' ? ['sqlite3.exe', 'sqlite3'] : ['sqlite3'];
+                foreach (explode(PATH_SEPARATOR, $pathEnv) as $dir) {
+                    $dir = trim($dir, " \t\"");
+                    if ($dir === '') {
+                        continue;
+                    }
+                    foreach ($names as $name) {
+                        $candidate = rtrim($dir, '/\\') . DIRECTORY_SEPARATOR . $name;
+                        if (@is_file($candidate) && (DIRECTORY_SEPARATOR === '\\' || @is_executable($candidate))) {
+                            $bin = $candidate;
+                            return $bin;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
         public static function instance(string $file): self
         {
             if (self::$instance === null || self::$instance->file !== $file) {
@@ -179,7 +213,7 @@ if (!class_exists('CliSqlite')) {
                 1 => ['pipe', 'w'],
                 2 => ['pipe', 'w'],
             ];
-            $cmd = ['sqlite3', '-batch', $file];
+            $cmd = [self::binary() ?? 'sqlite3', '-batch', $file];
             $proc = proc_open($cmd, $descriptor, $pipes);
             if (!is_resource($proc)) {
                 throw new RuntimeException('Could not start sqlite3.');
@@ -225,7 +259,7 @@ if (!class_exists('CliSqlite')) {
                 1 => ['pipe', 'w'],
                 2 => ['pipe', 'w'],
             ];
-            $proc = proc_open(['sqlite3', '-json', '-batch', $file], $descriptor, $pipes);
+            $proc = proc_open([self::binary() ?? 'sqlite3', '-json', '-batch', $file], $descriptor, $pipes);
             if (!is_resource($proc)) {
                 throw new RuntimeException('Could not start sqlite3.');
             }
@@ -286,6 +320,15 @@ if (!class_exists('CliSqliteStatement')) {
             return $this->rows[0] ?? false;
         }
 
+        public function fetchColumn(int $column = 0): mixed
+        {
+            if (!isset($this->rows[0])) {
+                return false;
+            }
+            $vals = array_values($this->rows[0]);
+            return array_key_exists($column, $vals) ? $vals[$column] : false;
+        }
+
         /**
          * Rows affected by this statement.
          *
@@ -321,6 +364,15 @@ if (!class_exists('CliSqliteResult')) {
         public function fetch(mixed $mode = null): array|false
         {
             return $this->rows[0] ?? false;
+        }
+
+        public function fetchColumn(int $column = 0): mixed
+        {
+            if (!isset($this->rows[0])) {
+                return false;
+            }
+            $vals = array_values($this->rows[0]);
+            return array_key_exists($column, $vals) ? $vals[$column] : false;
         }
     }
 }

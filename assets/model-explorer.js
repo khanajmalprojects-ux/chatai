@@ -36,6 +36,13 @@
         render();
     };
 
+    const escHtml = (value) => String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
     const renderLegend = () => {
         if (!legend) return;
         const types = [...new Set(models.map((m) => m.model_type || 'chat'))];
@@ -43,7 +50,10 @@
         types.forEach((t) => {
             const chip = document.createElement('span');
             chip.className = 'explorer-legend-item';
-            chip.innerHTML = `<span class="explorer-swatch" style="background:${typeColor(t)}"></span>${t}`;
+            const swatch = document.createElement('span');
+            swatch.className = 'explorer-swatch';
+            swatch.style.background = typeColor(t);
+            chip.append(swatch, document.createTextNode(String(t)));
             legend.appendChild(chip);
         });
     };
@@ -117,8 +127,9 @@
             const cx = xScale(m.input_price_per_1M);
             const cy = yScale(m.elo_rating);
             const r = 6;
-            svg += `<circle cx="${cx}" cy="${cy}" r="${r}" class="explorer-dot" fill="${typeColor(m.model_type)}" data-name="${m.name.replace(/"/g, '&quot;')}">`;
-            svg += `<title>${m.name} — Elo ${m.elo_rating} — $${m.input_price_per_1M}/1M in</title>`;
+            const safeName = escHtml(m.name || 'Model');
+            svg += `<circle cx="${cx}" cy="${cy}" r="${r}" class="explorer-dot" fill="${escHtml(typeColor(m.model_type))}" data-name="${safeName}">`;
+            svg += `<title>${safeName} — Elo ${escHtml(m.elo_rating)} — $${escHtml(m.input_price_per_1M)}/1M in</title>`;
             svg += `</circle>`;
         });
 

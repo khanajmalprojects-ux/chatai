@@ -3722,6 +3722,60 @@ $t->contains('vote.php uses a claim token (vote_token)', 'vote_token', $voteSrc)
 $donationSrc = (string) @file_get_contents($root . '/api/donation_webhook.php');
 $t->notContains('donation_webhook.php does not call require_proxy()', 'require_proxy()', $donationSrc);
 
+/* ------------------------------------------------------------------ *
+ * Regression checks: deploy hardening, SQLite CLI, fail-closed pricing
+ * ------------------------------------------------------------------ */
+
+$t->group('deployment & security hardening regressions');
+
+// 1. CliSqliteResult::fetchColumn returns scalar values including 0 and false on empty.
+require_once $root . '/includes/cli_sqlite.php';
+$cliRes = new CliSqliteResult([['n' => 0, 'mode' => 'wal']]);
+$t->same('CliSqliteResult::fetchColumn(0) returns integer 0', 0, $cliRes->fetchColumn(0));
+$t->same('CliSqliteResult::fetchColumn(1) returns second column', 'wal', $cliRes->fetchColumn(1));
+$t->same('CliSqliteResult::fetchColumn(9) returns false out of bounds', false, $cliRes->fetchColumn(9));
+$cliEmpty = new CliSqliteResult([]);
+$t->same('CliSqliteResult::fetchColumn() on empty result returns false', false, $cliEmpty->fetchColumn(0));
+
+// 2. Free chat limit = 0 disables the usage gate as documented in .env.example.
+require_once $root . '/includes/usage.php';
+$prevFreeLimit = getenv('CHATAIOPS_FREE_CHAT_LIMIT');
+putenv('CHATAIOPS_FREE_CHAT_LIMIT=0');
+$_ENV['CHATAIOPS_FREE_CHAT_LIMIT'] = '0';
+$zeroGate = usage_check('127.0.0.250');
+$t->check('CHATAIOPS_FREE_CHAT_LIMIT=0 disables the usage gate', $zeroGate['allowed'] === true && $zeroGate['limit'] === 0);
+if ($prevFreeLimit === false) {
+    putenv('CHATAIOPS_FREE_CHAT_LIMIT');
+    unset($_ENV['CHATAIOPS_FREE_CHAT_LIMIT']);
+} else {
+    putenv('CHATAIOPS_FREE_CHAT_LIMIT=' . $prevFreeLimit);
+    $_ENV['CHATAIOPS_FREE_CHAT_LIMIT'] = $prevFreeLimit;
+}
+
+// 3. llm_model_has_cost() fails closed when price is unknown (NULL or missing).
+$t->check('llm_model_has_cost treats NULL input price as unknown (fail closed)',
+    llm_model_has_cost(['input_price_per_1M' => null, 'output_price_per_1M' => 0]));
+$t->check('llm_model_has_cost treats NULL both prices as unknown (fail closed)',
+    llm_model_has_cost(['input_price_per_1M' => null, 'output_price_per_1M' => null]));
+$t->check('llm_model_has_cost allows explicit 0.0 / 0.0 free models',
+    !llm_model_has_cost(['input_price_per_1M' => 0, 'output_price_per_1M' => 0]));
+
+// 4. api/activity.php hides unvoted battle identities; shell Privacy link is well-formed.
+$activitySrc = (string) @file_get_contents($root . '/api/activity.php');
+$t->contains('api/activity.php masks unvoted model A', 'Anonymous A', $activitySrc);
+$t->contains('api/activity.php masks unvoted model B', 'Anonymous B', $activitySrc);
+$shellSrc = (string) @file_get_contents($root . '/includes/shell.php');
+$t->check('includes/shell.php closes the privacy anchor tag',
+    preg_match('/href="privacy\.php"[^>]*>\s*<svg/', $shellSrc) === 1);
+
+// 5. Mutating secondary endpoints enforce rate_limit() and stale stub is gone.
+foreach (['api/threads.php', 'api/rewards.php', 'api/verify-payment.php'] as $rlFile) {
+    $t->contains($rlFile . ' enforces rate_limit()', 'rate_limit(', (string) @file_get_contents($root . '/' . $rlFile));
+}
+$t->check('broken includes/circuit_breaker.php stub is removed', !is_file($root . '/includes/circuit_breaker.php'));
+$llmSrc = (string) @file_get_contents($root . '/includes/llm.php');
+$t->notContains('includes/llm.php does not call undefined health_is_circuit_open()', 'health_is_circuit_open', $llmSrc);
+
 $failed = count($t->failures);
 $total = $t->passed + $failed;
 echo "\n" . str_repeat('-', 62) . "\n";

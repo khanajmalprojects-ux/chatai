@@ -17,6 +17,8 @@
   <url><loc>https://chataiopensource.com/image.php</loc><priority>0.7</priority></url>
   <url><loc>https://chataiopensource.com/image-edit.php</loc><priority>0.7</priority></url>
   <url><loc>https://chataiopensource.com/video.php</loc><priority>0.7</priority></url>
+  <url><loc>https://chataiopensource.com/agent.php</loc><priority>0.7</priority></url>
+  <url><loc>https://chataiopensource.com/agents.php</loc><priority>0.7</priority></url>
   <url><loc>https://chataiopensource.com/search.php</loc><priority>0.7</priority></url>
   <url><loc>https://chataiopensource.com/explorer.php</loc><priority>0.7</priority></url>
   <url><loc>https://chataiopensource.com/sandbox.php</loc><priority>0.7</priority></url>
@@ -26,6 +28,7 @@
   <url><loc>https://chataiopensource.com/blog.php</loc><priority>0.6</priority></url>
   <url><loc>https://chataiopensource.com/about.php</loc><priority>0.5</priority></url>
   <url><loc>https://chataiopensource.com/support.php</loc><priority>0.5</priority></url>
+  <url><loc>https://chataiopensource.com/supporters.php</loc><priority>0.4</priority></url>
   <url><loc>https://chataiopensource.com/privacy.php</loc><priority>0.3</priority></url>
   <url><loc>https://chataiopensource.com/terms.php</loc><priority>0.3</priority></url>
   <url><loc>https://chataiopensource.com/model.php?id=1</loc><priority>0.5</priority></url>

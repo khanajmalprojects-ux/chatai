@@ -104,7 +104,7 @@ if (!function_exists('migrate_sqlite_binary')) {
             $pathEnv = getenv('PATH');
             if (is_string($pathEnv) && $pathEnv !== '') {
                 foreach (explode(PATH_SEPARATOR, $pathEnv) as $dir) {
-                    $dir = trim($dir);
+                    $dir = trim($dir, " \t\"");
                     if ($dir === '') {
                         continue;
                     }
@@ -210,6 +210,7 @@ if (!function_exists('migrate_bootstrap_database')) {
         // fallback for hosts without pdo_sqlite.
         $drivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
         if (in_array('sqlite', $drivers, true)) {
+            $hadFile = is_file($file);
             try {
                 $pdo = new PDO('sqlite:' . $file, null, null, [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -217,6 +218,10 @@ if (!function_exists('migrate_bootstrap_database')) {
                 $pdo->exec((string) file_get_contents($schema));
                 $pdo = null;
             } catch (Throwable $e) {
+                $pdo = null;
+                if (!$hadFile && is_file($file)) {
+                    @unlink($file);
+                }
                 return ['ok' => false, 'output' => 'Initialising from schema.sql failed: ' . $e->getMessage(), 'created' => false];
             }
             return ['ok' => true, 'output' => 'Initialised ' . basename($file) . ' from schema.sql.', 'created' => true];

@@ -27,13 +27,13 @@
 # silently lose. Its dead-selector check is the reason it is worth running at all.
 #
 # The PHP side is split too, because one file could not hold it:
-#   run.php            everything that does not touch the network
+#   run.php              everything that does not touch the network
 #   probe_reasoning.php  response extraction from reasoning models
 #   fallback.php         provider failure, cooldown and model substitution
 #
-# probe_reasoning and fallback build their throwaway database via PDO when the
-# pdo_sqlite driver is available, falling back to the sqlite3 CLI only when it
-# is not, so they run on hosts without the CLI.
+# probe_reasoning and fallback build their throwaway database via PDO when
+# pdo_sqlite is available, falling back to the sqlite3 CLI only when it is not.
+# No sqlite3-CLI guard is needed: both suites run unconditionally.
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
@@ -47,8 +47,8 @@ if ! php tests/run.php; then
     status=1
 fi
 
-# These two build their own throwaway database, via PDO when the pdo_sqlite
-# driver is available and the sqlite3 CLI only as a fallback.
+# probe_reasoning and fallback build their own throwaway DB via PDO (sqlite3
+# CLI is a fallback only). Run them unconditionally — no CLI guard needed.
 for suite in probe_reasoning fallback; do
     echo
     echo "=============================================================="
@@ -72,6 +72,8 @@ if command -v node >/dev/null 2>&1; then
     done
     # Not .test.js files: harnesses that run the real script against a DOM stub,
     # so they take their arguments differently.
+    # NOTE: admin_health_dom.js was removed in commit 532a197 (the Next.js
+    # frontend overhaul). It is intentionally absent from this list.
     for harness in leaderboard_dom direct_dom vote_gate_dom polish_css responsive_css stream_dom practice_smoke sandbox_smoke threads_smoke reveal_facts_smoke seo_smoke rewards_smoke monetize_smoke notify_smoke code_blocks_smoke; do
         if ! node "tests/${harness}.js"; then
             status=1

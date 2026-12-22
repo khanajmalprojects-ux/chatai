@@ -25,12 +25,11 @@ const REFERENCE_ROUTES = new Set([
 function injectAdScripts(includeTag1: boolean) {
   const head = document.head;
   if (!head) return;
-  if (includeTag1 && ZONE_1 && ZONE_1 !== "0") {
-    // Remove any previously-injected ad script before re-injecting,
-    // so a consent change (accept → decline) actually removes the tag.
-    const existing = head.querySelector(`script[src*="5gvci.com"]`);
-    if (existing) existing.remove();
+  // Always strip previously injected ad script first so consent withdrawal or
+  // navigating onto a battle route leaves zero third-party script behind.
+  head.querySelectorAll('script[src*="5gvci.com"]').forEach((el) => el.remove());
 
+  if (includeTag1 && /^\d+$/.test(ZONE_1) && ZONE_1 !== "0") {
     const s = document.createElement("script");
     s.src = `https://5gvci.com/act/files/tag.min.js?z=${ZONE_1}`;
     s.setAttribute("data-cfasync", "false");
@@ -42,11 +41,16 @@ function injectAdScripts(includeTag1: boolean) {
 export default function AdManager() {
   const pathname = usePathname();
   const [consent, setConsentState] = useState<null | "accept" | "decline">(null);
-  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setConsentState(getConsent());
-    setReady(true);
+    const sync = () => setConsentState(getConsent());
+    sync();
+    window.addEventListener("arena:consent", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("arena:consent", sync);
+      window.removeEventListener("storage", sync);
+    };
   }, []);
 
   // Ad scripts are injected only when consent === "accept" AND we are on a
@@ -60,8 +64,6 @@ export default function AdManager() {
       injectAdScripts(false);
     }
   }, [consent, pathname]);
-
-  if (!ready || consent !== null) return null;
 
   return null;
 }

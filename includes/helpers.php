@@ -30,6 +30,10 @@ if (!function_exists('json_response')) {
             header('X-Frame-Options: DENY');
             header('X-XSS-Protection: 0');
             header('Referrer-Policy: strict-origin-when-cross-origin');
+            header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+            if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+                header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
+            }
         }
         echo json_encode(
             $payload,
@@ -134,11 +138,14 @@ if (!function_exists('handle_fatal')) {
                 http_response_code(500);
                 header('Content-Type: text/html; charset=utf-8');
             }
+            $detail = function_exists('env_bool') && env_bool('CHATAIOPS_DEBUG', false)
+                ? '<p>' . e((string) $err['message']) . '</p>'
+                : '<p>An internal error occurred. Check the server error log for details.</p>';
             echo '<!doctype html><html lang="en"><meta charset="utf-8">'
                . '<title>chataiopensource - error</title>'
                . '<body style="font-family:system-ui;background:#0f1115;color:#e6e8ee;padding:3rem">'
                . '<h1>Something broke</h1>'
-               . '<p>' . e((string) $err['message']) . '</p>'
+               . $detail
                . '<p>Check your PHP error log for the full trace.</p></body></html>';
         }
         exit;
@@ -270,9 +277,8 @@ if (!function_exists('require_proxy')) {
 
 if (!function_exists('get_client_ip')) {
     /**
-     * Back-compat alias for client_ip(). Deliberately reads REMOTE_ADDR only:
-     * the forwarded headers are trivially spoofable, so they must not be
-     * trusted for rate-limit keying.
+     * Back-compat alias for client_ip(). See client_ip() for trusted-proxy
+     * configuration; by default it reads REMOTE_ADDR so spoofable headers are ignored.
      */
     function get_client_ip(): string
     {

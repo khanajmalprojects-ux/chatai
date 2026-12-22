@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const LINKS = [
   { href: "/", label: "Battle" },
@@ -25,6 +25,31 @@ const ARENAS = [
 export default function Nav() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [dropOpen, setDropOpen] = useState(false);
+  const dropRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setDropOpen(false);
+    setMobileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!dropOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (dropRef.current && !dropRef.current.contains(e.target as Node)) {
+        setDropOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDropOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [dropOpen]);
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
@@ -42,13 +67,14 @@ export default function Nav() {
             {l.label}
           </Link>
         ))}
-        <div className="nav-drop">
+        <div ref={dropRef} className={`nav-drop${dropOpen ? " is-open" : ""}`}>
           <button
             type="button"
             className="nav-drop-toggle"
-            aria-expanded={false}
+            aria-expanded={dropOpen}
             aria-haspopup="true"
             aria-current={arenaActive ? "page" : undefined}
+            onClick={() => setDropOpen((v) => !v)}
           >
             Arenas
             <span className="nav-drop-arrow">▾</span>
@@ -60,6 +86,7 @@ export default function Nav() {
                 href={a.href}
                 role="menuitem"
                 aria-current={pathname.startsWith(a.href) ? "page" : undefined}
+                onClick={() => setDropOpen(false)}
               >
                 {a.label}
               </Link>

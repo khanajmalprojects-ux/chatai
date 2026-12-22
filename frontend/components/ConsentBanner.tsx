@@ -24,6 +24,7 @@ export function setConsent(v: ConsentState) {
   } catch {
     /* private mode */
   }
+  window.dispatchEvent(new CustomEvent("arena:consent", { detail: v }));
 }
 
 export default function ConsentBanner() {
@@ -35,6 +36,9 @@ export default function ConsentBanner() {
   useEffect(() => {
     setConsentState(getConsent());
     setReady(true);
+    const onOpen = () => setShowManage(true);
+    window.addEventListener("arena:open-consent", onOpen);
+    return () => window.removeEventListener("arena:open-consent", onOpen);
   }, []);
 
   const accept = useCallback(() => {
@@ -73,8 +77,8 @@ export default function ConsentBanner() {
   return (
     <div className="consent-banner consent-banner--manage" role="dialog" aria-label="Consent settings">
       <p className="consent-text">
-        Choose which categories you allow. "Reject all" disables ads and analytics.
-        "Accept all" enables both.
+        Choose which categories you allow. &quot;Reject all&quot; disables ads and analytics.
+        &quot;Accept all&quot; enables both.
       </p>
       <div className="consent-actions">
         <button className="btn btn-sm btn-grad" onClick={accept}>Accept all</button>

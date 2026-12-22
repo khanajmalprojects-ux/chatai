@@ -4,7 +4,16 @@
    cache write only happens after a successful network response. */
 'use strict';
 
-const CACHE = 'chatai-shell-v1';
+const CACHE = 'chatai-shell-v2';
+
+// Only cache static assets and the main shell. Never cache battle share pages,
+// API responses, or anything that can hold per-session state.
+function isCacheable(pathname) {
+    return pathname.indexOf('/assets/') === 0
+        || pathname === '/'
+        || pathname === '/index.php'
+        || pathname === '/manifest.webmanifest';
+}
 
 self.addEventListener('install', () => {
     self.skipWaiting();
@@ -26,10 +35,11 @@ self.addEventListener('fetch', (event) => {
     // Never intercept API calls; they must always hit the network.
     if (url.pathname.indexOf('/api/') === 0) return;
 
+    const cacheable = isCacheable(url.pathname);
     event.respondWith(
         fetch(req)
             .then((res) => {
-                if (res.ok) {
+                if (res.ok && cacheable) {
                     const copy = res.clone();
                     caches.open(CACHE).then((cache) => cache.put(req, copy));
                 }

@@ -148,3 +148,11 @@ if (!function_exists('env_bool')) {
 }
 
 chataiopens_env_load();
+
+// Production default: never print PHP warnings/notices into a page or API
+// response (they leak paths, SQL and config). Set CHATAIOPS_DEBUG=1 only while
+// debugging locally; errors still go to the server error log.
+if (!env_bool('CHATAIOPS_DEBUG', false)) {
+    @ini_set('display_errors', '0');
+    @ini_set('display_startup_errors', '0');
+}

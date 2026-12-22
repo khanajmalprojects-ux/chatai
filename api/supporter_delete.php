@@ -27,6 +27,10 @@ if ((($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'GET') {
 // Never cache this endpoint.
 header('Cache-Control: no-store');
 
+if (!rate_limit('supporter_delete_' . client_ip(), 30, 60)) {
+    json_error('Rate limit exceeded. Please try again later.', 429);
+}
+
 // Read and validate the token query parameter.
 $token = $_GET['token'] ?? '';
 

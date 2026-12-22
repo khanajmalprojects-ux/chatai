@@ -52,7 +52,7 @@ if (!is_valid_category($category)) {
 
 $ready = fetch_ready_models_for_arena('agents');
 if (count($ready) < 2) {
-    json_error('Need at least two ready agents for the Agent Arena. Add agents in admin or keep the local demo agents active.', 500);
+    json_error('Need at least two ready agents for the Agent Arena. Configure ready agent models or keep the local demo agents active.', 500);
 }
 
 $pair = pick_two_random_models($ready);

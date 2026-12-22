@@ -5,6 +5,11 @@ import ContentPage from "@/components/ContentPage";
 import Link from "next/link";
 
 type RazorpayOrder = { order_id: string; amount: number; currency: string };
+type RazorpayCheckout = new (options: Record<string, unknown>) => { open(): void };
+type RazorpayWindow = Window & {
+  Razorpay?: RazorpayCheckout;
+  __RAZORPAY_KEY_ID?: string;
+};
 
 async function postJson(path: string, body: unknown) {
   const res = await fetch(path, {
@@ -21,7 +26,7 @@ async function postJson(path: string, body: unknown) {
 
 function loadRazorpay() {
   return new Promise<void>((resolve) => {
-    if ((window as any).Razorpay) { resolve(); return; }
+    if ((window as RazorpayWindow).Razorpay) { resolve(); return; }
     const s = document.createElement("script");
     s.src = "https://checkout.razorpay.com/v1/checkout.js";
     s.onload = () => resolve();
@@ -31,7 +36,7 @@ function loadRazorpay() {
 }
 
 export default function DonatePage() {
-  const [amount, setAmount] = useState(500); // paise
+  const [amount, setAmount] = useState(10000); // paise (₹100)
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -43,7 +48,7 @@ export default function DonatePage() {
     setBusy(true);
     try {
       await loadRazorpay();
-      const rzp = (window as any).Razorpay;
+      const rzp = (window as RazorpayWindow).Razorpay;
       if (!rzp) throw new Error("Razorpay did not load.");
 
       const order: RazorpayOrder = await postJson("/api/create-order.php", {
@@ -53,7 +58,7 @@ export default function DonatePage() {
       });
 
       const opts = {
-        key: (window as any).__RAZORPAY_KEY_ID ?? process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? "",
+        key: (window as RazorpayWindow).__RAZORPAY_KEY_ID ?? process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? "",
         order_id: order.order_id,
         amount: order.amount,
         currency: order.currency,
@@ -108,12 +113,22 @@ export default function DonatePage() {
         <input
           type="number"
           min={1}
-          value={amount / 100}
-          onChange={(e) => setAmount(parseInt(e.target.value) * 100)}
+          value={amount > 0 ? amount / 100 : ""}
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            if (raw === "") {
+              setAmount(0);
+              return;
+            }
+            const val = Number(raw);
+            if (Number.isFinite(val) && val >= 0) {
+              setAmount(Math.round(val * 100));
+            }
+          }}
           style={{ width: 120, marginBottom: 12 }}
           className="select"
         />
-        <span className="doc-note">₹{amount / 100}</span>
+        <span className="doc-note">₹{(amount / 100).toFixed(amount % 100 === 0 ? 0 : 2)}</span>
 
         <input
           type="email"
@@ -125,7 +140,7 @@ export default function DonatePage() {
         />
 
         <div className="content-actions" style={{ marginTop: 16 }}>
-          <button className="btn btn-grad" onClick={donate} disabled={busy}>
+          <button className="btn btn-grad" onClick={donate} disabled={busy || amount < 100}>
             {busy ? "Processing…" : "Donate"}
           </button>
         </div>

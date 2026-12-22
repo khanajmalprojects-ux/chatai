@@ -3287,6 +3287,7 @@ kbd {
   transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
 }
 
+.nav-drop.is-open .nav-drop-menu,
 .nav-drop:focus-within .nav-drop-menu,
 .nav-drop:hover .nav-drop-menu {
   opacity: 1;

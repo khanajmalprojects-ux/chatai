@@ -1,148 +1,186 @@
-import { NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 
-const backend = process.env.BACKEND_URL ?? "http://localhost:8000";
-const proxySecret = process.env.BACKEND_PROXY_SECRET ?? "";
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
-// Only these paths are exposed. Everything else returns 404 so the proxy
-// cannot be used to reach arbitrary endpoints on the PHP host.
-const ALLOWED = new Set([
-  "chat.php", "vote.php", "agent.php", "agent_battle.php", "sandbox.php",
-  "leaderboard.php", "models.php", "config.php", "upload.php", "threads.php",
-  "activity.php", "analytics.php", "auth.php", "create-order.php",
-  "feedback.php", "funding_stats.php", "health.php", "redeem.php",
-  "reveal.php", "rewards.php", "verify-payment.php",
+/**
+ * Proxy /api/<path> to the PHP backend that powers the real product.
+ *
+ * Configure BACKEND_BASE in Vercel (Project Settings ? Environment Variables),
+ * e.g. https://api.chataiopensource.com  (no trailing slash)
+ *
+ * The backend must have CORS open for this origin, OR this proxy keeps the
+ * browser same-origin so CORS is not an issue.
+ */
+const BACKEND = (process.env.BACKEND_BASE ?? "https://api.chataiopensource.com").replace(
+  /\/+$/,
+  ""
+);
+
+const ALLOW = new Set([
+  "activity.php",
+  "agent.php",
+  "agent_battle.php",
+  "analytics.php",
+  "auth.php",
+  "chat.php",
+  "config.php",
+  "create-order.php",
+  "feedback.php",
+  "funding_stats.php",
+  "health.php",
+  "leaderboard.php",
+  "models.php",
+  "redeem.php",
+  "reveal.php",
+  "rewards.php",
+  "sandbox.php",
+  "threads.php",
+  "upload.php",
+  "verify-payment.php",
+  "vote.php",
+  "supporter_delete.php",
 ]);
 
-const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+type Params = { params: Promise<{ path: string[] }> };
 
-// Cap the forwarded body at 1 MB (up to ~500 KB of base64 images plus JSON).
-const MAX_BODY_BYTES = 1024 * 1024;
-
-// Headers the proxy must not forward. The key change from the old version:
-// Origin is NO LONGER dropped — the browser's same-origin request carries
-// chataiopensource.com as its Origin, and the PHP backend's CSRF check
-// should be able to see it. The Vercel edge already enforces that the
-// request is same-origin for the frontend domain, so forwarding it is
-// safe. Host/encoding/length are re-derived by fetch.
-const SKIP = new Set([
-  "host",
-  "connection",
-  "content-length",
-  "transfer-encoding",
-  "accept-encoding",
-]);
-
-type Ctx = { params: Promise<{ path?: string[] }> };
-
-function reject(status: number, message: string): Response {
-  return new Response(JSON.stringify({ ok: false, error: message, code: "PROXY_REJECTED" }), {
+function bad(status: number, message: string) {
+  return new Response(JSON.stringify({ ok: false, error: message }), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "content-type": "application/json; charset=utf-8" },
   });
 }
 
-async function proxy(req: NextRequest, ctx: Ctx) {
+async function handler(req: NextRequest, ctx: Params): Promise<Response> {
   const { path } = await ctx.params;
   const segments = path ?? [];
+  const target = segments.join("/");
 
-  // Reject traversal attempts: any segment containing ".." or starting with
-  // an encoded dot-sequence (..%2e, %2e., .%2e) is blocked.
-  for (const seg of segments) {
-    if (seg.includes("..") || /%2e/i.test(seg)) {
-      return reject(400, "Invalid path.");
+  // Only allow explicit single-segment PHP endpoints. Reject traversal,
+  // nested paths, and anything not on the allowlist.
+  if (!target || segments.length !== 1 || target.includes("..") || !ALLOW.has(target)) {
+    return bad(404, "Not found");
+  }
+
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    const origin = req.headers.get("origin");
+    if (origin) {
+      const allowed = new Set([
+        req.nextUrl.origin,
+        process.env.PUBLIC_SITE_URL,
+        process.env.CHATAIOPS_SITE_URL,
+      ].filter((value): value is string => Boolean(value)).map((value) => {
+        try {
+          return new URL(value).origin;
+        } catch {
+          return value.replace(/\/+$/, "");
+        }
+      }));
+      let originValue: string;
+      try {
+        originValue = new URL(origin).origin;
+      } catch {
+        return bad(403, "Cross-origin request blocked");
+      }
+      if (!allowed.has(originValue)) {
+        return bad(403, "Cross-origin request blocked");
+      }
     }
   }
 
-  const pathname = segments.join("/");
-
-  // Enforce the allowlist: only files at the top level of /api/ are exposed.
-  if (segments.length !== 1 || !ALLOWED.has(pathname)) {
-    return reject(404, "Not found.");
-  }
-
-  const method = req.method.toUpperCase();
-  if (!ALLOWED_METHODS.has(method)) {
-    return reject(405, "Method not allowed.");
-  }
-
-  const url = `${backend}/api/${pathname}${req.nextUrl.search}`;
+  const url = new URL(req.url);
+  const upstream = `${BACKEND}/api/${target}${url.search}`;
 
   const headers = new Headers();
-  req.headers.forEach((value, key) => {
-    const k = key.toLowerCase();
-    if (!SKIP.has(k) && k !== "x-forwarded-for" && k !== "x-chatai-proxy") {
-      headers.set(key, value);
-    }
-  });
-
-  // Forward the real client IP so the backend's rate limiter keys on the
-  // end user, not the Vercel edge IP. The Vercel edge sets x-forwarded-for
-  // with the client IP; we re-send it explicitly so it survives.
-  const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-  if (clientIp !== "") {
-    headers.set("x-forwarded-for", clientIp);
-  }
-
-  // Shared-secret marker: the PHP backend will only trust x-forwarded-for when
-  // this header is present and matches BACKEND_PROXY_SECRET. A direct request
-  // to the PHP host without this header is treated as coming from REMOTE_ADDR.
-  if (proxySecret !== "") {
+  const contentType = req.headers.get("content-type");
+  if (contentType) headers.set("content-type", contentType);
+  const cookie = req.headers.get("cookie");
+  if (cookie) headers.set("cookie", cookie);
+  const accept = req.headers.get("accept");
+  if (accept) headers.set("accept", accept);
+  const proxySecret = process.env.BACKEND_PROXY_SECRET;
+  if (proxySecret) {
     headers.set("x-chatai-proxy", proxySecret);
+    // Forward the real client IP. Without this, every visitor shares the
+    // Vercel server IP for PHP rate limits and the free-chat usage gate.
+    const forwardedFor = req.headers.get("x-forwarded-for");
+    const realIp = req.headers.get("x-real-ip");
+    if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
+    else if (realIp) headers.set("x-forwarded-for", realIp);
   }
 
-  // Read the body with a size cap. For GET/DELETE there is no body.
-  let body: string | undefined;
-  if (method === "POST" || method === "PUT" || method === "PATCH") {
-    const raw = await req.text();
-    if (raw.length > MAX_BODY_BYTES) {
-      return reject(413, "Request body too large.");
+  const init: RequestInit = {
+    method: req.method,
+    headers,
+    // Do not forward the browser's Host / Origin / credentials to the backend.
+    redirect: "manual",
+  };
+
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    // Uploads need to match MEDIA_MAX_BYTES (8 MB by default); other mutations
+    // remain capped to 1 MB to reduce proxy abuse.
+    const MAX_BODY_BYTES = target === "upload.php" ? 8_519_680 : 1_000_000;
+    const contentLength = req.headers.get("content-length");
+    if (contentLength && Number(contentLength) > MAX_BODY_BYTES) {
+      return bad(413, "Request body too large");
     }
-    body = raw;
+    const body = await req.arrayBuffer();
+    if (body.byteLength > MAX_BODY_BYTES) {
+      return bad(413, "Request body too large");
+    }
+    // Preserve multipart/form-data bodies (and their boundary) as raw bytes.
+    // For non-multipart requests this also forwards the original bytes unchanged.
+    init.body = body.byteLength > 0 ? body : undefined;
   }
 
-  // Enforce an upstream timeout: if the PHP host hangs, we time out instead
-  // of stalling the response. 30 s covers the longest legitimate LLM call.
+  // Give the PHP backend a 30s deadline. This must NOT fire on a healthy
+  // SSE stream: we clear it as soon as the upstream response headers arrive
+  // (i.e. the stream is established), so only stalled connection setup is cut.
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
+  init.signal = controller.signal;
 
-  let upstream: Response;
+  let res: Response;
   try {
-    upstream = await fetch(url, {
-      method,
-      headers,
-      body,
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch (err: unknown) {
+    res = await fetch(upstream, init);
+  } catch (err) {
     clearTimeout(timeout);
-    const msg = err instanceof Error ? err.message : "Upstream error";
-    if (msg === "The operation was aborted") {
-      return reject(504, "Upstream timed out.");
-    }
-    return reject(502, "Backend unreachable.");
+    console.error("[api proxy] upstream request failed", target, err);
+    return bad(502, "Upstream request failed");
   }
   clearTimeout(timeout);
 
-  const isSse = upstream.headers.get("content-type")?.includes("text/event-stream") === true;
+  // Pass through the upstream content-type and body (including SSE streams).
+  // Forward auth cookies and SSE buffering hints; avoid forwarding hop-by-hop
+  // or encoding headers that would conflict with the streamed body.
+  const outHeaders = new Headers();
+  const resContentType = res.headers.get("content-type");
+  if (resContentType) outHeaders.set("content-type", resContentType);
+  const cacheControl = res.headers.get("cache-control");
+  if (cacheControl) outHeaders.set("cache-control", cacheControl);
+  const xAccel = res.headers.get("x-accel-buffering");
+  if (xAccel) outHeaders.set("x-accel-buffering", xAccel);
+  // Forward Set-Cookie. getSetCookie() preserves multiple cookies when present.
+  const getSetCookie = (res.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  if (typeof getSetCookie === "function") {
+    for (const cookieValue of getSetCookie.call(res.headers)) {
+      outHeaders.append("set-cookie", cookieValue);
+    }
+  } else {
+    const setCookie = res.headers.get("set-cookie");
+    if (setCookie) outHeaders.append("set-cookie", setCookie);
+  }
 
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: isSse
-      ? {
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache",
-          "X-Accel-Buffering": "no",
-        }
-      : {
-          "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          "Cache-Control": "no-store",
-        },
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: outHeaders,
   });
 }
 
-export const GET = proxy;
-export const POST = proxy;
-export const PUT = proxy;
-export const PATCH = proxy;
-export const DELETE = proxy;
+export const GET = handler;
+export const POST = handler;
+export const PUT = handler;
+export const PATCH = handler;
+export const DELETE = handler;
+export const OPTIONS = handler;

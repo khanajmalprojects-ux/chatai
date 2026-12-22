@@ -48,5 +48,11 @@ build/
 # scripts/deploy.conf.example is the committed template.
 scripts/deploy.conf
 
+# Local scratch: browser-test screenshots, model-list dumps, lint output.
+# scripts/deploy.sh excludes these from releases too.
+browser_shots/
+live_models.json
+lint-*.txt
+
 # Superpowers SDD workspace (ledger, briefs, review packages)
 .superpowers/

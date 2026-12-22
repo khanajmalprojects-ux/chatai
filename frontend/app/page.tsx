@@ -52,6 +52,18 @@ export default function BattlePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const nextBattle = useCallback(() => {
+    setStatus("idle");
+    setBattle(null);
+    setRevealInfo(null);
+    setPendingVote(null);
+    setTokenA("");
+    setTokenB("");
+    setFiles([]);
+    setError(null);
+    setPrompt("");
+  }, []);
+
   useEffect(() => {
     fetch("/api/config.php")
       .then((r) => r.json())
@@ -79,7 +91,7 @@ export default function BattlePage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [status]);
+  }, [nextBattle, status]);
 
   const uploadFiles = async (list: File[]): Promise<PendingFile[]> => {
     const fd = new FormData();
@@ -97,7 +109,7 @@ export default function BattlePage() {
     }
     const body = (await res.json()) as { media: { id: number }; media_all: { id: number }[] };
     const ids = body.media_all?.map((m) => m.id) ?? [body.media?.id].filter(Number);
-    return ids.map((id) => ({ id, name: list[ids.indexOf(id)]?.name ?? "file" }));
+    return ids.map((id, i) => ({ id, name: list[i]?.name ?? "file" }));
   };
 
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -156,12 +168,15 @@ export default function BattlePage() {
         setBattle(result);
         setTokenA(result.turn.response_a);
         setTokenB(result.turn.response_b);
-        if (result.degraded) {
-          setError(
-            result.turn.error_a || result.turn.error_b
-              ? "One side failed to answer — you can still vote or start a new battle."
-              : null,
-          );
+        if (result.degraded || !result.turn.response_a.trim() || !result.turn.response_b.trim()) {
+          const msg = result.turn.error_a && result.turn.error_b
+            ? "Both models failed to respond — voting is disabled for this turn."
+            : result.turn.error_a
+              ? `Model A failed to respond (${result.turn.error_a}) — voting is disabled for this turn.`
+              : result.turn.error_b
+                ? `Model B failed to respond (${result.turn.error_b}) — voting is disabled for this turn.`
+                : "One or both responses were incomplete — voting is disabled for this turn.";
+          setError(msg);
         }
         setStatus("done");
       } catch (e) {
@@ -188,22 +203,10 @@ export default function BattlePage() {
     }
   };
 
-  const nextBattle = () => {
-    setStatus("idle");
-    setBattle(null);
-    setRevealInfo(null);
-    setPendingVote(null);
-    setTokenA("");
-    setTokenB("");
-    setFiles([]);
-    setError(null);
-    setPrompt("");
-  };
-
   const busy = status === "loading";
   const showSuggest = status === "idle" && !battle && !prompt;
   const arenaTabs = ARENA_TABS.filter(
-    (t) => !config?.arenas || config.arenas.some((a) => a.slug === t.slug) || true
+    (t) => !config?.arenas || config.arenas.some((a) => a.slug === t.slug)
   );
 
   return (
@@ -340,7 +343,7 @@ export default function BattlePage() {
       )}
 
       {/* Vote bar */}
-      {status === "done" && battle && (
+      {status === "done" && battle && !battle.degraded && battle.turn.response_a.trim() !== "" && battle.turn.response_b.trim() !== "" && (
         <div className="lm-vote-bar">
           {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
             <button
@@ -354,6 +357,13 @@ export default function BattlePage() {
             </button>
           ))}
           {pendingVote && <span className="lm-vote-status">Recording…</span>}
+        </div>
+      )}
+      {status === "done" && battle && (battle.degraded || !battle.turn.response_a.trim() || !battle.turn.response_b.trim()) && (
+        <div className="lm-reveal-actions" style={{ marginTop: 12 }}>
+          <button type="button" className="lm-next-btn" onClick={nextBattle}>
+            New battle
+          </button>
         </div>
       )}
 

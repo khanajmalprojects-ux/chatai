@@ -19,6 +19,9 @@ require_once __DIR__ . '/../includes/env.php';
 
 require_method('POST');
 require_proxy();
+if (!rate_limit('verify_payment_' . client_ip(), 20, 60)) {
+    json_error('Rate limit exceeded. Please try again later.', 429);
+}
 
 $secret = env('RAZORPAY_KEY_SECRET');
 if ($secret === null || $secret === '') {
