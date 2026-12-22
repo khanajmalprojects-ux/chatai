@@ -75,6 +75,12 @@ export default function Nav() {
             aria-haspopup="true"
             aria-current={arenaActive ? "page" : undefined}
             onClick={() => setDropOpen((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setDropOpen((v) => !v);
+              }
+            }}
           >
             Arenas
             <span className="nav-drop-arrow">▾</span>

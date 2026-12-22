@@ -418,7 +418,7 @@ function BattleColumn({
         {winner && <span className="lm-winner-tag">Winner</span>}
         {showCopy && content && <CopyButton text={content} label={`${label} response`} />}
       </div>
-      <div className="lm-col-body">
+      <div className="lm-col-body" aria-live="polite" aria-atomic="false">
         {content || (
           streaming ? (
             <div className="lm-skeleton" aria-hidden="true" />

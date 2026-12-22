@@ -85,6 +85,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" data-theme="light" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body>
         <div className="shell">
+          <a href="#main-content" className="skip-link">Skip to content</a>
           <header className="header">
             <Link href="/" className="brand">
               Chatai<span className="brand-suffix">OpenSource</span>
@@ -96,7 +97,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/support" className="btn-signup">Access &amp; Support</Link>
             </div>
           </header>
-          <main className="main page">
+          <main id="main-content" className="main page">
             <ToastProvider />
             {children}
             <AdManager />
