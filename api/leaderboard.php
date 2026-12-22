@@ -5,6 +5,7 @@ require_once __DIR__ . '/../includes/elo.php';
 require_once __DIR__ . '/../includes/bt.php';
 require_once __DIR__ . '/../includes/arena.php';
 
+handle_cors();
 require_method('GET');
 
 if (!function_exists('ci_bootstrap')) {

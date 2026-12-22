@@ -17,6 +17,7 @@ require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/threads.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    handle_cors();
     require_method('GET');
     require_proxy();
     if (isset($_GET['list'])) {

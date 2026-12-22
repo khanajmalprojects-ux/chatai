@@ -20,6 +20,7 @@ require_once __DIR__ . '/../includes/arena.php';
 require_once __DIR__ . '/../includes/websearch.php';
 require_once __DIR__ . '/../includes/media.php';
 
+handle_cors();
 require_method('GET');
 
 $pdo = get_db();

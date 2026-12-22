@@ -11,6 +11,7 @@
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
 
+handle_cors();
 require_method('GET');
 
 $pdo = get_db();

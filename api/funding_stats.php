@@ -11,6 +11,7 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/funding.php';
 
 // GET only — return 405 for any other method.
+handle_cors();
 require_method('GET');
 
 // The cache header is set through json_response() below: a standalone

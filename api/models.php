@@ -218,6 +218,7 @@ if (!function_exists('model_recent_battles')) {
  * Request handling
  * ------------------------------------------------------------------ */
 
+handle_cors();
 require_method('GET');
 
 $id = validate_int($_GET['id'] ?? null, 1, 1000000);
