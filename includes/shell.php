@@ -30,10 +30,39 @@ if (!defined('ASSET_VERSION')) {
 }
 
 if (!function_exists('arena_asset')) {
+    /**
+     * Return a cache-busted URL for a static asset.
+     *
+     * The version stamp is the first 8 hex chars of the file's SHA-256, so
+     * browsers can cache assets for a year (immutable) and the stamp changes
+     * automatically when the file content changes - no manual version bump
+     * required. Falls back to ASSET_VERSION if the file is missing (e.g. a
+     * CDN-hosted asset or a path that doesn't resolve on disk).
+     */
     function arena_asset(string $path): string
     {
         $base = preg_replace('/\?v=[^&]*/', '', $path) ?? $path;
+        $fingerprint = asset_fingerprint($base);
+        if ($fingerprint !== null) {
+            return $base . '?v=' . $fingerprint;
+        }
         return $base . '?v=' . ASSET_VERSION;
+    }
+}
+
+if (!function_exists('asset_fingerprint')) {
+    /**
+     * Compute the first 8 hex chars of a file's SHA-256, or null when the file
+     * cannot be read (e.g. it lives on a CDN or doesn't exist on disk).
+     */
+    function asset_fingerprint(string $path): ?string
+    {
+        $resolved = realpath($path);
+        if ($resolved === false || !is_file($resolved)) {
+            return null;
+        }
+        $hash = hash_file('sha256', $resolved);
+        return $hash === false ? null : substr($hash, 0, 8);
     }
 }
 
