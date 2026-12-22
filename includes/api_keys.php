@@ -184,6 +184,9 @@ if (!function_exists('api_key_can_call')) {
         if ($key === '') {
             return ['allowed' => false, 'reason' => 'no key'];
         }
+        // Lazy rollover: observe the UTC day boundary even when the nightly cron
+        // is late or missing. The stamp is the source of truth.
+        api_key_rollover_if_new_day();
         $row = api_key_lookup($key);
         if ($row === null) {
             return ['allowed' => true, 'reason' => 'byok'];
