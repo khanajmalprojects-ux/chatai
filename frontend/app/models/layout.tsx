@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-const path = "/models";
 
 export const metadata: Metadata = {
   title: "Models — Chatai OpenSource",

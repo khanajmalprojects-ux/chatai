@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-const path = "/donate";
 
 export const metadata: Metadata = {
   title: "Support the Project — Chatai OpenSource",

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-const path = "/privacy";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Chatai OpenSource",

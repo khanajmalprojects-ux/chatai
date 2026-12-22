@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-const path = "/leaderboard";
 
 export const metadata: Metadata = {
   title: "Leaderboard — Chatai OpenSource",

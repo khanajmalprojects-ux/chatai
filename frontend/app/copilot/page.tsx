@@ -1,7 +1,6 @@
 import ArenaBattle from "@/components/ArenaBattle";
 import type { Metadata } from "next";
 
-const slug = "copilot";
 const title = "Copilot Arena — Chatai OpenSource";
 
 export const metadata: Metadata = {

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-const path = "/compare";
 
 export const metadata: Metadata = {
   title: "Compare Models — Chatai OpenSource",

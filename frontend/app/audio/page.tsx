@@ -1,7 +1,6 @@
 import ArenaBattle from "@/components/ArenaBattle";
 import type { Metadata } from "next";
 
-const slug = "audio";
 const title = "Audio Arena — Chatai OpenSource";
 
 export const metadata: Metadata = {

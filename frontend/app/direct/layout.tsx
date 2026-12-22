@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-const path = "/direct";
 
 export const metadata: Metadata = {
   title: "Direct Chat — Chatai OpenSource",
