@@ -222,7 +222,7 @@ if (!function_exists('arena_head')) {
      *                           arena_ad_deferred(): never set this on a page that
      *                           renders a model response.
      */
-    function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false): void
+    function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false, ?string $ogImage = null): void
     {
         csp_header();
         $extra = '';
@@ -281,6 +281,9 @@ if (!function_exists('arena_head')) {
     <meta property="og:site_name" content="chataiopensource.com">
     <meta property="og:title" content="<?= $escTitle ?>">
     <meta property="og:description" content="<?= $escDescription ?>">
+    <?php if ($ogImage !== null): ?>
+    <meta property="og:image" content="<?= arena_escape($ogImage) ?>">
+    <?php endif; ?>
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="<?= $escTitle ?>">
     <meta name="twitter:description" content="<?= $escDescription ?>">
