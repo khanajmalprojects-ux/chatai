@@ -421,6 +421,7 @@
 
         const body = document.createElement('div');
         body.className = 'response-body';
+        body.setAttribute('aria-live', 'polite');
         body.appendChild(createSkeleton());
         panel.append(header, body);
 

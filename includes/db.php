@@ -960,6 +960,78 @@ if (!function_exists('vote_counters')) {
     }
 }
 
+if (!function_exists('vote_integrity_check')) {
+    /**
+     * Check whether a vote from this IP is allowed under integrity controls.
+     *
+     * Enforces:
+     *   - Per-IP daily vote cap (CHATAIOPS_VOTE_DAILY_CAP, default 50).
+     *   - Repeat-pair throttle: cannot vote the same model pair twice in
+     *     CHATAIOPS_VOTE_PAIR_THROTTLE_SECONDS (default 86400 = 24h).
+     *
+     * The IP is never stored raw: ip_hash = sha256(client_ip + salt).
+     *
+     * @return array{allowed:bool,remaining:int,reason:string|null}
+     *           allowed  - true when the vote may proceed
+     *           remaining - votes left today (0 when capped)
+     *           reason   - human-readable denial reason, or null when allowed
+     */
+    function vote_integrity_check(string $ipHash, int $modelAId, int $modelBId): array
+    {
+        $today = date('Y-m-d');
+        $cap = (int) env('CHATAIOPS_VOTE_DAILY_CAP', 50);
+        $throttleSeconds = (int) env('CHATAIOPS_VOTE_PAIR_THROTTLE_SECONDS', 86400);
+        $pair = (string) min($modelAId, $modelBId) . ':' . (string) max($modelAId, $modelBId);
+        $now = time();
+
+        $row = db_row(
+            'SELECT vote_count, last_pair, last_pair_ts
+               FROM vote_integrity
+              WHERE ip_hash = ? AND vote_date = ?',
+            [$ipHash, $today]
+        );
+
+        if ($row !== null) {
+            $voteCount = (int) ($row['vote_count'] ?? 0);
+            if ($voteCount >= $cap) {
+                return ['allowed' => false, 'remaining' => 0, 'reason' => 'daily vote cap reached'];
+            }
+            $lastPair = (string) ($row['last_pair'] ?? '');
+            $lastPairTs = (int) ($row['last_pair_ts'] ?? 0);
+            if ($lastPair === $pair && ($now - $lastPairTs) < $throttleSeconds) {
+                return ['allowed' => false, 'remaining' => max(0, $cap - $voteCount - 1), 'reason' => 'repeat-pair throttle'];
+            }
+        }
+
+        return ['allowed' => true, 'remaining' => max(0, $cap - 1), 'reason' => null];
+    }
+}
+
+if (!function_exists('vote_integrity_record')) {
+    /**
+     * Record a vote in the integrity table: increment the daily counter and
+     * update the last-pair throttle marker.
+     *
+     * Call this only after the vote claim has been won (post-commit).
+     */
+    function vote_integrity_record(string $ipHash, int $modelAId, int $modelBId): void
+    {
+        $today = date('Y-m-d');
+        $pair = (string) min($modelAId, $modelBId) . ':' . (string) max($modelAId, $modelBId);
+        $now = time();
+
+        db_exec(
+            'INSERT INTO vote_integrity (ip_hash, vote_date, vote_count, last_pair, last_pair_ts)
+             VALUES (?, ?, 1, ?, ?)
+             ON CONFLICT(ip_hash, vote_date) DO UPDATE SET
+                 vote_count = vote_count + 1,
+                 last_pair = ?,
+                 last_pair_ts = ?',
+            [$ipHash, $today, $pair, $now, $pair, $now]
+        );
+    }
+}
+
 if (!function_exists('record_vote')) {
     /**
      * Persist a vote and apply the Elo update inside a single transaction.

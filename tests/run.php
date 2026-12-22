@@ -926,7 +926,7 @@ $t->check('re-running applies nothing', (static function (array $run): bool {
     }
     return true;
 })($run2), implode('; ', array_column($run2, 'status')));
-$t->same('migrations created only bookkeeping tables', (int) $before['n'] + 1, (int) $after['n']);
+$t->same('migrations created only bookkeeping tables', (int) $before['n'] + 2, (int) $after['n']);
 
 // migrate_add_columns is the portable stand-in for ADD COLUMN IF NOT EXISTS.
 $probe = 'mig_probe_' . getmypid();

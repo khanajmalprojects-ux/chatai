@@ -47,6 +47,24 @@ if (battle_is_voted($battle)) {
 }
 $ranked = (($battle['category'] ?? 'overall') !== 'unranked');
 
+// Per-IP vote integrity controls. Run before the claim so we can reject
+// early without touching the DB when the cap is already exceeded.
+$ipHash = hash('sha256', client_ip() . env('CHATAIOPS_VOTE_SALT', 'chataiopensource-vote-salt-change-me'));
+$integrity = vote_integrity_check($ipHash, $modelAId, $modelBId);
+if (!$integrity['allowed']) {
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(429);
+    header('Retry-After: 86400');
+    header('X-Vote-Remaining: ' . max(0, $integrity['remaining']));
+    header('X-Vote-Reset: ' . (time() + 86400));
+    echo json_encode([
+        'ok' => false,
+        'error' => $integrity['reason'] ?? 'daily vote cap reached',
+        'ranked' => $ranked,
+    ]);
+    exit;
+}
+
 // A battle with no usable response on either side must not be votable: it would
 // let a script farm Elo by voting on battles whose models errored out, and the
 // vote would be recorded against a pair the user never actually compared.
@@ -185,23 +203,13 @@ if (!hash_equals($claimToken, $persistedToken)) {
     ]);
 }
 
-// Keep the stored Bradley-Terry ratings tracking the leaderboard. Ranked
-// votes only; runs after the claim so it never blocks or breaks voting. Fit
-// over every model (not just the pair) so the stored values match the global
-// fit api/leaderboard.php and api/models.php compute on read.
-if ($applyElo) {
-    try {
-        $allIds = array_map(static fn (array $r): int => (int) $r['id'], $pdo->query('SELECT id FROM models')->fetchAll());
-        bt_refresh_models($pdo, bt_rated_votes($pdo), $allIds);
-    } catch (Throwable $e) {
-        error_log('BT global refresh failed: ' . $e->getMessage());
-    }
-}
-
 // Invalidate leaderboard/standings caches. Runs after the claim is settled so
 // a lost race (answered 409 above) never clears the cache for a vote that did
 // not land.
 bump_data_version();
+
+// Record the vote in the integrity table (post-commit, so we never block voting).
+vote_integrity_record($ipHash, $modelAId, $modelBId);
 
 $displayA = model_display_name($modelA);
 $displayB = model_display_name($modelB);

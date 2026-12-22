@@ -34,6 +34,14 @@ if (!function_exists('json_response')) {
             if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
                 header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
             }
+            // Rate-limit headers on 429 responses so clients know when to retry.
+            if ($status === 429) {
+                $retryAfter = (int) ($payload['retry_after'] ?? 60);
+                header('Retry-After: ' . $retryAfter);
+                header('X-RateLimit-Limit: ' . (int) ($payload['rate_limit'] ?? 0));
+                header('X-RateLimit-Remaining: 0');
+                header('X-RateLimit-Reset: ' . (time() + $retryAfter));
+            }
         }
         echo json_encode(
             $payload,

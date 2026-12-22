@@ -12,6 +12,9 @@
 // ran on the pages that opt into ads.
 require_once __DIR__ . '/env.php';
 
+// Strip X-Powered-By to avoid leaking server version info.
+header_remove('X-Powered-By');
+
 if (!function_exists('arena_escape')) {
     function arena_escape($value): string
     {
@@ -23,7 +26,7 @@ if (!defined('ASSET_VERSION')) {
     // Bump when CSS/JS assets change so browsers drop cached copies. A single
     // constant keeps every asset on the same release stamp instead of a handful
     // of hand-edited ?v=N markers.
-    define('ASSET_VERSION', '5');
+    define('ASSET_VERSION', '6');
 }
 
 if (!function_exists('arena_asset')) {

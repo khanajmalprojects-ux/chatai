@@ -385,8 +385,7 @@
         toast.append(icon, text);
         toastRegion.appendChild(toast);
         window.setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateY(6px)';
+            toast.classList.add('dismiss');
             window.setTimeout(() => toast.remove(), 200);
         }, 3200);
     };
@@ -411,7 +410,7 @@
     });
 
     // Theme toggle morph: add/remove theme-morph class on click
-    document.querySelectorAll('.theme-toggle').forEach((btn) => {
+    document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {
             btn.classList.add('theme-morph');
             setTimeout(() => btn.classList.remove('theme-morph'), 300);

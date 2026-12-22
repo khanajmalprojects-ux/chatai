@@ -469,18 +469,12 @@ html {
 
 /* --- Applied classes --- */
 .battle-card-enter { animation: battle-fade-in 120ms ease-out forwards; }
-.battle-card-enter-active { animation: battle-slide-in 120ms ease-out forwards; }
 .toast { animation: toast-in 150ms ease-out forwards; }
 .toast.dismiss { animation: toast-out 150ms ease-in forwards; }
 .ripple { position: relative; }
 .ripple:active::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(255,255,255,0.3); animation: ripple 400ms ease-out; }
 .ripple-active { position: relative; }
 .theme-morph { animation: theme-morph 300ms ease-out; }
-
-/* ---- Reduced motion: disable all animations except keep-motion --- */
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; animation-iteration-count: 1 !important; transition-iteration-count: 1 !important; }
-}
 
 /* ---- Support: razorpay form + access-code delivery -------------------- */
 .razorpay-form {
