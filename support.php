@@ -67,6 +67,9 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                             e.preventDefault();
                             var email = form.querySelector('input[name="email"]').value.trim();
                             var password = form.querySelector('input[name="password"]').value;
+                            var buttons = form.querySelectorAll('button[name="auth-action"]');
+                            buttons.forEach(function (b) { b.disabled = true; });
+                            msg.textContent = 'Working…';
                             fetch('api/auth.php', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -80,6 +83,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                                 location.reload();
                             }).catch(function (err) {
                                 msg.textContent = err.message;
+                                buttons.forEach(function (b) { b.disabled = false; });
                             });
                         });
                     })();
@@ -103,8 +107,12 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                     form.addEventListener('submit', function (e) {
                         e.preventDefault();
                         var input = form.querySelector('input[name="code"]');
+                        var btn = form.querySelector('button[type="submit"]');
                         var code = (input.value || '').trim();
                         if (!code) { msg.textContent = 'Enter your code.'; return; }
+                        input.disabled = true;
+                        if (btn) { btn.disabled = true; }
+                        msg.textContent = 'Redeeming…';
                         fetch('api/redeem.php', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -119,6 +127,8 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                             input.disabled = true;
                         }).catch(function (err) {
                             msg.textContent = err.message;
+                            input.disabled = false;
+                            if (btn) { btn.disabled = false; }
                         });
                     });
                 })();
