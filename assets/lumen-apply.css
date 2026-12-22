@@ -459,6 +459,29 @@ html {
     }
 }
 
+/* ---- Subtle & premium micro-interactions ------------------------------- */
+@keyframes battle-fade-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes battle-slide-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ripple { 0% { box-shadow: 0 0 0 0 rgba(0,0,0,0.24); } 100% { box-shadow: 0 0 6px 6px rgba(0,0,0,0.24); } }
+@keyframes theme-morph { from { transform: scale(1); } 50% { transform: scale(0.9); } to { transform: scale(1); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(16px); } }
+
+/* --- Applied classes --- */
+.battle-card-enter { animation: battle-fade-in 120ms ease-out forwards; }
+.battle-card-enter-active { animation: battle-slide-in 120ms ease-out forwards; }
+.toast { animation: toast-in 150ms ease-out forwards; }
+.toast.dismiss { animation: toast-out 150ms ease-in forwards; }
+.ripple { position: relative; }
+.ripple:active::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(255,255,255,0.3); animation: ripple 400ms ease-out; }
+.ripple-active { position: relative; }
+.theme-morph { animation: theme-morph 300ms ease-out; }
+
+/* ---- Reduced motion: disable all animations except keep-motion --- */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; animation-iteration-count: 1 !important; transition-iteration-count: 1 !important; }
+}
+
 /* ---- Support: razorpay form + access-code delivery -------------------- */
 .razorpay-form {
     display: grid;

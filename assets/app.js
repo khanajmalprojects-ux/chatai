@@ -392,8 +392,31 @@
     };
 
     /* Boot ----------------------------------------------------------------- */
+    // Honor prefers-reduced-motion on the <html> element
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.documentElement.classList.add('reduced-motion');
+    }
+
     applyTheme(currentTheme());
     renderHistory();
+
+    // Battle card entrance: add enter/enter-active classes after DOM load
+    document.addEventListener('DOMContentLoaded', () => {
+        requestAnimationFrame(() => {
+            const cards = document.querySelectorAll('.battle-card');
+            cards.forEach((card, i) => {
+                setTimeout(() => card.classList.add('battle-card-enter'), i * 100);
+            });
+        });
+    });
+
+    // Theme toggle morph: add/remove theme-morph class on click
+    document.querySelectorAll('.theme-toggle').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            btn.classList.add('theme-morph');
+            setTimeout(() => btn.classList.remove('theme-morph'), 300);
+        });
+    });
 
     const params = new URLSearchParams(window.location.search);
     if (params.has('prompt')) {
