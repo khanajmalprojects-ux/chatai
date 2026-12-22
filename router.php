@@ -54,7 +54,7 @@ if (!function_exists('router_decide')) {
         // mod_rewrite rule). docs/, scripts/ and backups/ contain deploy notes,
         // server config and database dumps; frontend/ is the archived Next.js
         // tree. None of them may be reachable over HTTP.
-        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|frontend|browser_shots|node_modules|vendor)(/|$)#', $path) === 1) {
+        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|frontend|browser_shots|node_modules|vendor|mcp-server)(/|$)#', $path) === 1) {
             return [true, 404, 'Not found.'];
         }
 
