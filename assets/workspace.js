@@ -97,9 +97,11 @@
         fetch('api/models.php', { headers: { Accept: 'application/json' } })
             .then((r) => r.json())
             .then((data) => {
-                const models = (Array.isArray(data.models) ? data.models : [])
-                    .filter((m) => m.active !== 0)
-                    .map((m) => ({ id: Number(m.id), name: m.name || 'Model', provider: m.provider || '', type: m.model_type || '' }));
+                const allActive = (Array.isArray(data.models) ? data.models : [])
+                    .filter((m) => m.active !== 0 && m.ready !== false)
+                    .map((m) => ({ id: Number(m.id), name: m.name || 'Model', provider: m.provider || '', type: m.model_type || 'chat' }));
+                const chatCompatible = allActive.filter((m) => m.type === 'chat' || m.type === 'router' || m.type === '');
+                const models = chatCompatible.length ? chatCompatible : allActive.filter((m) => m.type !== 'agent');
                 state.models = models;
                 const fill = (select, fallbackIndex) => {
                     select.replaceChildren();
@@ -116,15 +118,12 @@
                         opt.textContent = `${m.name}${m.provider ? ` (${m.provider})` : ''}`;
                         select.appendChild(opt);
                     });
-                    // Prefer agent/coding models for a workspace, else first two.
                     if (fallbackIndex !== undefined && select.options[fallbackIndex]) {
                         select.selectedIndex = fallbackIndex;
                     }
                 };
-                const agentA = models.findIndex((m) => m.type === 'agent');
-                const agentB = models.findIndex((m, i) => m.type === 'agent' && i !== agentA);
-                fill(els.wsModelA, agentA >= 0 ? agentA : (models.length > 0 ? 0 : 0));
-                fill(els.wsModelB, agentB >= 0 ? agentB : (models.length > 1 ? 1 : 0));
+                fill(els.wsModelA, models.length > 0 ? 0 : undefined);
+                fill(els.wsModelB, models.length > 1 ? 1 : 0);
             })
             .catch(() => { /* keep empty selects */ });
     };

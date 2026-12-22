@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "evaluator-optimizer": {
+      "commit": "eb3a6c946abebcd90f2fc04b711756136657d82a",
+      "computedHash": "496a1cd76981e0dffd3567ff524b664227c7b73f391c6c36862c8efea4282970",
+      "skillPath": "core/skills/evaluator-optimizer/SKILL.md",
+      "source": "patrickserrano/lacquer",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

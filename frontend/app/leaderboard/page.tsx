@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, fetchLeaderboard } from "@/lib/api";
 import { SkeletonTable } from "@/components/Skeleton";
 import type { LeaderboardResponse } from "@/lib/types";
@@ -13,16 +12,23 @@ export default function LeaderboardPage() {
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     setLoading(true);
     setError(null);
-    fetchLeaderboard({ category, q })
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load leaderboard."))
-      .finally(() => setLoading(false));
+    debounceRef.current = setTimeout(
+      () =>
+        fetchLeaderboard({ category, q })
+          .then(setData)
+          .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load leaderboard."))
+          .finally(() => setLoading(false)),
+      300,
+    );
+    return () => clearTimeout(debounceRef.current);
   }, [category, q]);
 
+  const lbMaxRating = data ? Math.max(...data.models.map((x) => x.rating ?? 0), 1) : 1;
   const cats = data?.categories ?? [];
   const tabs = cats.some((c) => c.slug === "overall")
     ? cats
@@ -79,7 +85,6 @@ export default function LeaderboardPage() {
             </thead>
             <tbody>
               {data.models.map((m, i) => {
-                const maxRating = Math.max(...data.models.map((x) => x.rating ?? 0), 1);
                 const rankClass = i === 0 ? "rank top1" : i === 1 ? "rank top2" : i === 2 ? "rank top3" : "rank";
                 return (
                   <tr key={m.id}>
@@ -89,7 +94,7 @@ export default function LeaderboardPage() {
                     <td>
                       <div className="lm-rating">{m.rating?.toFixed(1)}</div>
                       <div className="lm-rating-bar" style={{ marginTop: 4, width: 80 }}>
-                        <span style={{ width: `${Math.max(6, ((m.rating ?? 0) / maxRating) * 100)}%` }} />
+                        <span style={{ width: `${Math.max(6, ((m.rating ?? 0) / lbMaxRating) * 100)}%` }} />
                       </div>
                     </td>
                     <td className="lm-ci">

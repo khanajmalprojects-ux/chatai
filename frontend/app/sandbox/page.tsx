@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import type { ModelSummary } from "@/lib/types";
 
@@ -37,12 +37,22 @@ export default function SandboxPage() {
   const [voted, setVoted] = useState(false);
 
   const initModels = (ms: ModelSummary[]) => {
-    setModels(ms);
-    if (ms.length >= 2) {
-      setIdA(ms[0].id);
-      setIdB(ms[1].id);
+    const active = ms.filter((m) => m.active !== 0 && m.ready !== false);
+    const agents = active.filter((m) => m.model_type === "agent");
+    const pool = agents.length >= 2 ? agents : active;
+    setModels(pool);
+    if (pool.length >= 2) {
+      setIdA((prev) => prev || pool[0].id);
+      setIdB((prev) => prev || pool[1].id);
     }
   };
+
+  useEffect(() => {
+    fetch("/api/models.php")
+      .then((r) => r.json())
+      .then((d) => initModels(d?.models ?? []))
+      .catch(() => {});
+  }, []);
 
   const build = async (body: object, isFollowup: boolean) => {
     setMsg(null);
@@ -87,11 +97,21 @@ export default function SandboxPage() {
     build({ prompt: result.prompt, followup, session_id: result.session_id }, true);
   };
 
-  const submitVote = async (winner: string) => {
+  const submitVote = async (winner: "a" | "tie" | "b") => {
     if (!result || voted) return;
     setVoted(true);
+    setMsg(null);
     try {
-      const res = await fetch(`/api/sandbox.php?session_id=${result.session_id}&reveal=1`);
+      const voteRes = await fetch("/api/sandbox.php?action=vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: result.session_id, winner }),
+      });
+      const voteData = await voteRes.json().catch(() => ({}));
+      if (!voteRes.ok || !voteData.ok) {
+        throw new Error(voteData.error || "Could not record vote.");
+      }
+      const res = await fetch(`/api/sandbox.php?session_id=${encodeURIComponent(result.session_id)}&reveal=1`);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "Could not reveal.");
       setReveal(data as { a: RevealSide; b: RevealSide });
@@ -161,7 +181,7 @@ export default function SandboxPage() {
           <div className="lm-vote-bar">
             <span className="lm-vote-label">Which build is better?</span>
             <button type="button" className="lm-vote-btn" onClick={() => submitVote("a")} disabled={voted}>A is better</button>
-            <button type="button" className="lm-vote-btn" onClick={() => submitVote("tie")} disabled={voted}>It's a tie</button>
+            <button type="button" className="lm-vote-btn" onClick={() => submitVote("tie")} disabled={voted}>It&apos;s a tie</button>
             <button type="button" className="lm-vote-btn" onClick={() => submitVote("b")} disabled={voted}>B is better</button>
           </div>
 

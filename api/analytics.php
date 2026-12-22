@@ -14,23 +14,37 @@ require_once __DIR__ . '/../includes/helpers.php';
 
 require_method('POST');
 
+if (!rate_limit('analytics_' . client_ip(), 120, 60)) {
+    json_error('Rate limit exceeded. Please try again later.', 429);
+}
+
+$input = $_POST;
+if ($input === []) {
+    $input = request_json();
+}
 $allowedEvents = ['pageview'];
-$event = strtolower(trim((string) ($_POST['event'] ?? '')));
+$event = strtolower(trim((string) ($input['event'] ?? '')));
 if (!in_array($event, $allowedEvents, true)) {
     json_error('Unknown event', 400);
 }
 
-$path = trim((string) ($_POST['path'] ?? ''));
-$referrer = trim((string) ($_POST['referrer'] ?? ''));
+$path = trim((string) ($input['path'] ?? ''));
+$referrer = trim((string) ($input['referrer'] ?? ''));
 
-$pdo = get_db();
-$stmt = $pdo->prepare(
-    'INSERT INTO analytics_events (event, path, referrer) VALUES (:event, :path, :referrer)'
-);
-$stmt->execute([
-    ':event' => $event,
-    ':path' => $path === '' ? '/' : substr($path, 0, 200),
-    ':referrer' => substr($referrer, 0, 200),
-]);
+try {
+    $stmt = db()->prepare(
+        'INSERT INTO analytics_events (event, path, referrer) VALUES (:event, :path, :referrer)'
+    );
+    $stmt->execute([
+        ':event' => $event,
+        ':path' => $path === '' ? '/' : substr($path, 0, 200),
+        ':referrer' => substr($referrer, 0, 200),
+    ]);
+} catch (Throwable $e) {
+    // A beacon must never produce a 500: an unmigrated table or a busy DB is
+    // not an error the page needs to see.
+    error_log('[analytics] write failed: ' . $e->getMessage());
+    json_response(['ok' => false, 'error' => 'Analytics unavailable.'], 503);
+}
 
 json_response(['ok' => true]);

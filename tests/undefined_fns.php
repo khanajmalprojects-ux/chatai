@@ -9,11 +9,19 @@ declare(strict_types=1);
  */
 $root = dirname(__DIR__);
 $files = [];
+$skipPrefixes = ['vendor/', 'tests/', 'node_modules/', 'frontend/', '.git/', '.claude/', 'backups/'];
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
 foreach ($it as $f) {
     if ($f->isFile() && $f->getExtension() === 'php') {
-        $rel = substr($f->getPathname(), strlen($root) + 1);
-        if (!str_starts_with($rel, 'vendor/') && !str_starts_with($rel, 'tests/')) {
+        $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($root) + 1));
+        $skip = false;
+        foreach ($skipPrefixes as $prefix) {
+            if (str_starts_with($rel, $prefix)) {
+                $skip = true;
+                break;
+            }
+        }
+        if (!$skip) {
             $files[] = $rel;
         }
     }

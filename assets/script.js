@@ -824,8 +824,9 @@
             setMessage(followup ? els.voteMessage : els.formMessage, 'Write a message before sending.');
             return;
         }
-        if (trimmed.length > 4000) {
-            setMessage(followup ? els.voteMessage : els.formMessage, 'Messages are limited to 4000 characters.');
+        const maxChars = (els.promptInput && els.promptInput.maxLength > 0) ? els.promptInput.maxLength : 4000;
+        if (trimmed.length > maxChars) {
+            setMessage(followup ? els.voteMessage : els.formMessage, `Messages are limited to ${maxChars} characters.`);
             return;
         }
 

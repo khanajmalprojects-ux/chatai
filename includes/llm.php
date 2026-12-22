@@ -32,6 +32,93 @@ if (!function_exists('llm_is_available')) {
     }
 }
 
+if (!function_exists('llm_retry_config')) {
+    /**
+     * Retry configuration for provider calls.
+     *
+     * Exponential backoff with jitter: max 5 retries, base delay 500ms,
+     * multiplier 2, max delay 8s. Randomized jitter ±20% to avoid thundering herd.
+     */
+    function llm_retry_config(): array
+    {
+        return [
+            'max_retries' => env_int('CHATAIOPS_LLM_MAX_RETRIES', 5),
+            'base_delay_ms' => env_int('CHATAIOPS_LLM_RETRY_BASE_MS', 500),
+            'max_delay_ms' => env_int('CHATAIOPS_LLM_RETRY_MAX_MS', 8000),
+            'jitter_pct' => 20,
+        ];
+    }
+}
+
+if (!function_exists('llm_compute_backoff_delay')) {
+    /**
+     * Compute exponential backoff delay with jitter for the Nth retry.
+     *
+     * @param int $attempt 1-based retry attempt number
+     * @return int Delay in milliseconds
+     */
+    function llm_compute_backoff_delay(int $attempt): int
+    {
+        $config = llm_retry_config();
+        $base = $config['base_delay_ms'];
+        $max = $config['max_delay_ms'];
+        $jitter = $config['jitter_pct'];
+
+        // Exponential: base * 2^(attempt-1)
+        $delay = $base * (int) pow(2, $attempt - 1);
+
+        // Jitter: ±20% randomization to prevent synchronized retries
+        $jitterDelta = (int) ($delay * ($jitter / 100));
+        if ($jitterDelta > 0) {
+            $delay += random_int(-$jitterDelta, $jitterDelta);
+        }
+
+        return min($delay, $max);
+    }
+}
+
+if (!function_exists('llm_is_retryable_error')) {
+    /**
+     * Determine if an error status/condition is worth retrying.
+     *
+     * Transient errors that typically resolve on their own:
+     * - 429: Rate limit (provider is backpressured)
+     * - 500/502/503/504: Server errors (temporary outages)
+     * - Network timeouts/connections (status 0 or curl error)
+     *
+     * Non-retryable errors:
+     * - 400: Client error (bad payload, won't fix itself)
+     * - 401/403: Auth failure (key problem)
+     * - 404: Model not found (misconfiguration)
+     * - 402: Payment required (account issue)
+     *
+     * @param int $status HTTP status code, 0 for network failure
+     * @param string $curlErr curl error message
+     * @return bool
+     */
+    function llm_is_retryable_error(int $status, string $curlErr): bool
+    {
+        if ($status === 0 && $curlErr !== '') {
+            // Network-level failure (connection refused, DNS, timeout)
+            return true;
+        }
+        return in_array($status, [429, 500, 502, 503, 504], true);
+    }
+}
+
+if (!function_exists('llm_is_timeout')) {
+    /**
+     * Check if a call exceeded its timeout limit.
+     *
+     * @param int $latencyMs Total call duration
+     * @return bool
+     */
+    function llm_is_timeout(int $latencyMs): bool
+    {
+        return $latencyMs > (llm_timeout() * 1000 + 2000); // 2s slack for overhead
+    }
+}
+
 if (!function_exists('llm_timeout')) {
     function llm_timeout(): int
     {
@@ -585,10 +672,18 @@ if (!function_exists('llm_cost_per_million')) {
      */
     function llm_cost_per_million(array $model): ?array
     {
-        if (array_key_exists('input_price_per_1M', $model)) {
+        $hasIn = array_key_exists('input_price_per_1M', $model);
+        $hasOut = array_key_exists('output_price_per_1M', $model);
+        if ($hasIn || $hasOut) {
+            if (!$hasIn || !$hasOut
+                || $model['input_price_per_1M'] === null || $model['input_price_per_1M'] === ''
+                || $model['output_price_per_1M'] === null || $model['output_price_per_1M'] === ''
+            ) {
+                return null;
+            }
             return [
-                'in' => (float) ($model['input_price_per_1M'] ?? 0),
-                'out' => (float) ($model['output_price_per_1M'] ?? 0),
+                'in' => max(0.0, (float) $model['input_price_per_1M']),
+                'out' => max(0.0, (float) $model['output_price_per_1M']),
             ];
         }
         $id = (int) ($model['id'] ?? 0);
@@ -601,12 +696,15 @@ if (!function_exists('llm_cost_per_million')) {
             $stmt = $pdo->prepare('SELECT input_price_per_1M, output_price_per_1M FROM models WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $id]);
             $row = $stmt->fetch();
-            if ($row === false) {
+            if ($row === false
+                || $row['input_price_per_1M'] === null || $row['input_price_per_1M'] === ''
+                || $row['output_price_per_1M'] === null || $row['output_price_per_1M'] === ''
+            ) {
                 return null;
             }
             return [
-                'in' => $row['input_price_per_1M'] !== null ? (float) $row['input_price_per_1M'] : 0.0,
-                'out' => $row['output_price_per_1M'] !== null ? (float) $row['output_price_per_1M'] : 0.0,
+                'in' => max(0.0, (float) $row['input_price_per_1M']),
+                'out' => max(0.0, (float) $row['output_price_per_1M']),
             ];
         } catch (Throwable $e) {
             return null;
@@ -742,7 +840,7 @@ if (!function_exists('llm_model_has_cost')) {
     {
         $costs = llm_cost_per_million($model);
         if ($costs === null) {
-            return false;
+            return true;
         }
         return $costs['in'] > 0 || $costs['out'] > 0;
     }
@@ -1262,6 +1360,35 @@ if (!function_exists('llm_build_handle_stream')) {
     }
 }
 
+if (!function_exists('llm_check_circuit_breaker')) {
+    /**
+     * Check if a provider-model pair's circuit is open (temporarily disabled).
+     *
+     * @param array<string,mixed> $model
+     * @return string|null Error message if circuit is open, null if healthy.
+     */
+    function llm_check_circuit_breaker(array $model): ?string
+    {
+        $modelId = (int) ($model['id'] ?? 0);
+        if ($modelId <= 0) {
+            return null;
+        }
+        $provider = strtolower((string) ($model['provider'] ?? ''));
+        $apiModelId = (string) ($model['api_model_id'] ?? '');
+
+        try {
+            if (function_exists('health_is_open') && health_is_open($modelId)) {
+                $secs = function_exists('health_seconds_left') ? health_seconds_left($modelId) : 0;
+                $wait = $secs > 0 ? ' (retry in ' . max(1, (int) ceil($secs / 60)) . ' min)' : '';
+                return 'Model "' . ($model['name'] ?? ($apiModelId !== '' ? $apiModelId : $provider)) . '" is temporarily cooling down' . $wait . '.';
+            }
+        } catch (Throwable $e) {
+            // Don't break a call over a health check failure
+        }
+        return null;
+    }
+}
+
 if (!function_exists('llm_call_stream')) {
     /**
      * Stream a single model response to a consumer. Returns the accumulated text
@@ -1284,34 +1411,75 @@ if (!function_exists('llm_call_stream')) {
             $f = llm_failure('The PHP cURL extension is not installed.');
             return ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $f['error'] ?? null, 'status' => 0, 'latency_ms' => 0];
         }
+
+        // Check circuit breaker before starting
+        $circuitMsg = llm_check_circuit_breaker($model);
+        if ($circuitMsg !== null) {
+            $f = llm_failure($circuitMsg);
+            return ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $f['error'] ?? $circuitMsg, 'status' => 0, 'latency_ms' => 0];
+        }
+
         $started = microtime(true);
-        $full = '';
-        $emit ??= static fn () => null;
-        $writer = llm_sse_writer(static function (string $t) use (&$full, $emit): void {
-            $full .= $t;
-            $emit($t);
-        });
-        $ch = llm_build_handle_stream($model, $prompt, $system, $history, $style, $images, $writer);
-        if (is_string($ch)) {
-            $f = llm_failure($ch);
-            return ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $f['error'] ?? $ch, 'status' => 0, 'latency_ms' => 0];
+        $maxRetries = llm_retry_config()['max_retries'];
+        $retries = 0;
+        $result = null;
+
+        while ($retries <= $maxRetries) {
+            $full = '';
+            $emit ??= static fn () => null;
+            $writer = llm_sse_writer(static function (string $t) use (&$full, $emit): void {
+                $full .= $t;
+                $emit($t);
+            });
+            $ch = llm_build_handle_stream($model, $prompt, $system, $history, $style, $images, $writer);
+            if (is_string($ch)) {
+                $f = llm_failure($ch);
+                $result = ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $f['error'] ?? $ch, 'status' => 0, 'latency_ms' => 0];
+                break;
+            }
+            curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+            $ok = ($status >= 200 && $status < 300) && $full !== '';
+            if ($ok) {
+                llm_log_usage($model, $prompt, $full);
+                $result = [
+                    'ok' => $ok,
+                    'text' => $full,
+                    'streamed' => $full !== '',
+                    'error' => null,
+                    'status' => $status,
+                    'latency_ms' => (int) round((microtime(true) - $started) * 1000),
+                ];
+                break;
+            }
+
+            // Only retry if the error is transient
+            $isRetryable = llm_is_retryable_error($status, $curlErr) || llm_is_timeout((int) round((microtime(true) - $started) * 1000));
+            if (!$isRetryable) {
+                $result = [
+                    'ok' => false,
+                    'text' => '',
+                    'streamed' => false,
+                    'error' => $status === 0 ? 'Could not reach the provider: ' . $curlErr : llm_extract_error($status, ''),
+                    'status' => $status,
+                    'latency_ms' => (int) round((microtime(true) - $started) * 1000),
+                ];
+                break;
+            }
+
+            $retries++;
+            if ($retries <= $maxRetries) {
+                $delayMs = llm_compute_backoff_delay($retries);
+                usleep($delayMs * 1000);
+            }
         }
-        curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $curlErr = curl_error($ch);
-        curl_close($ch);
-        $ok = ($status >= 200 && $status < 300) && $full !== '';
-        if ($ok) {
-            llm_log_usage($model, $prompt, $full);
-        }
-        return [
-            'ok' => $ok,
-            'text' => $full,
-            'streamed' => $full !== '',
-            'error' => $ok ? null : ($curlErr !== '' ? $curlErr : ('HTTP ' . $status)),
-            'status' => $status,
-            'latency_ms' => (int) round((microtime(true) - $started) * 1000),
-        ];
+
+        // Record outcome to provider health store
+        llm_record_outcome($model, $result ?? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => 'Failed after retries', 'status' => 0, 'latency_ms' => 0]);
+
+        return $result;
     }
 }
 
@@ -1329,63 +1497,82 @@ if (!function_exists('llm_call_pair_stream')) {
     {
         $emitA ??= static fn () => null;
         $emitB ??= static fn () => null;
-        $fullA = '';
-        $fullB = '';
-        $writerA = llm_sse_writer(static function (string $t) use (&$fullA, $emitA): void { $fullA .= $t; $emitA($t); });
-        $writerB = llm_sse_writer(static function (string $t) use (&$fullB, $emitB): void { $fullB .= $t; $emitB($t); });
+        $maxRetries = 3;
+        $retryDelay = 500; // milliseconds
+        $retries = 0;
+        $resultA = null;
+        $resultB = null;
 
-        $chA = llm_build_handle_stream($modelA, $prompt, $system, $history, $style, $images, $writerA);
-        $chB = llm_build_handle_stream($modelB, $prompt, $system, $history, $style, $images, $writerB);
-        if (is_string($chA) || is_string($chB)) {
-            // One side is uncallable; degrade that side to a blocking failure.
-            $errA = is_string($chA) ? $chA : null;
-            $errB = is_string($chB) ? $chB : null;
-            $a = $errA ? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $errA, 'status' => 0, 'latency_ms' => 0]
-                        : llm_call_stream($modelA, $prompt, $system, $history, $style, $images, $emitA);
-            $b = $errB ? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $errB, 'status' => 0, 'latency_ms' => 0]
-                        : llm_call_stream($modelB, $prompt, $system, $history, $style, $images, $emitB);
-            return ['a' => $a, 'b' => $b];
-        }
+        while ($retries <= $maxRetries) {
+            $fullA = '';
+            $fullB = '';
+            $writerA = llm_sse_writer(static function (string $t) use (&$fullA, $emitA): void { $fullA .= $t; $emitA($t); });
+            $writerB = llm_sse_writer(static function (string $t) use (&$fullB, $emitB): void { $fullB .= $t; $emitB($t); });
 
-        $mh = curl_multi_init();
-        curl_multi_add_handle($mh, $chA);
-        curl_multi_add_handle($mh, $chB);
-        $active = null;
-        do { $mrc = curl_multi_exec($mh, $active); } while ($mrc === CURLM_CALL_MULTI_PERFORM);
-        while ($active && $mrc === CURLM_OK) {
-            if (curl_multi_select($mh, 0.2) === -1) {
-                usleep(100_000);
+            $chA = llm_build_handle_stream($modelA, $prompt, $system, $history, $style, $images, $writerA);
+            $chB = llm_build_handle_stream($modelB, $prompt, $system, $history, $style, $images, $writerB);
+            if (is_string($chA) || is_string($chB)) {
+                // One side is uncallable; degrade that side to a blocking failure.
+                $errA = is_string($chA) ? $chA : null;
+                $errB = is_string($chB) ? $chB : null;
+                $a = $errA ? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $errA, 'status' => 0, 'latency_ms' => 0]
+                            : llm_call_stream($modelA, $prompt, $system, $history, $style, $images, $emitA);
+                $b = $errB ? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => $errB, 'status' => 0, 'latency_ms' => 0]
+                            : llm_call_stream($modelB, $prompt, $system, $history, $style, $images, $emitB);
+                return ['a' => $a, 'b' => $b];
             }
-            do { $mrc = curl_multi_exec($mh, $active); } while ($mrc === CURLM_CALL_MULTI_PERFORM);
-        }
-        $statusA = (int) curl_getinfo($chA, CURLINFO_RESPONSE_CODE);
-        $statusB = (int) curl_getinfo($chB, CURLINFO_RESPONSE_CODE);
-        $errA = curl_error($chA);
-        $errB = curl_error($chB);
-        curl_multi_remove_handle($mh, $chA);
-        curl_multi_remove_handle($mh, $chB);
-        curl_multi_close($mh);
 
-        $mk = static function (string $full, int $status, string $err) use ($prompt): array {
-            $ok = ($status >= 200 && $status < 300) && $full !== '';
-            return [
-                'ok' => $ok,
-                'text' => $full,
-                'streamed' => $full !== '',
-                'error' => $ok ? null : ($err !== '' ? $err : ('HTTP ' . $status)),
-                'status' => $status,
-                'latency_ms' => 0,
-            ];
-        };
-        $a = $mk($fullA, $statusA, $errA);
-        $b = $mk($fullB, $statusB, $errB);
-        if (!empty($a['ok'])) {
-            llm_log_usage($modelA, $prompt, $a['text']);
+            $mh = curl_multi_init();
+            curl_multi_add_handle($mh, $chA);
+            curl_multi_add_handle($mh, $chB);
+            $active = null;
+            do { $mrc = curl_multi_exec($mh, $active); } while ($mrc === CURLM_CALL_MULTI_PERFORM);
+            while ($active && $mrc === CURLM_OK) {
+                if (curl_multi_select($mh, 0.2) === -1) {
+                    usleep(100_000);
+                }
+                do { $mrc = curl_multi_exec($mh, $active); } while ($mrc === CURLM_CALL_MULTI_PERFORM);
+            }
+            $statusA = (int) curl_getinfo($chA, CURLINFO_RESPONSE_CODE);
+            $statusB = (int) curl_getinfo($chB, CURLINFO_RESPONSE_CODE);
+            $errA = curl_error($chA);
+            $errB = curl_error($chB);
+            curl_multi_remove_handle($mh, $chA);
+            curl_multi_remove_handle($mh, $chB);
+            curl_multi_close($mh);
+
+            $mk = static function (string $full, int $status, string $err) use ($prompt): array {
+                $ok = ($status >= 200 && $status < 300) && $full !== '';
+                return [
+                    'ok' => $ok,
+                    'text' => $full,
+                    'streamed' => $full !== '',
+                    'error' => $ok ? null : ($err !== '' ? $err : ('HTTP ' . $status)),
+                    'status' => $status,
+                    'latency_ms' => 0,
+                ];
+            };
+            $a = $mk($fullA, $statusA, $errA);
+            $b = $mk($fullB, $statusB, $errB);
+            if ($a['ok'] && $b['ok']) {
+                $resultA = $a;
+                $resultB = $b;
+                break;
+            }
+
+            $retries++;
+            if ($retries <= $maxRetries) {
+                usleep($retryDelay * 1000);
+            }
         }
-        if (!empty($b['ok'])) {
-            llm_log_usage($modelB, $prompt, $b['text']);
+
+        if ($resultA !== null && $resultB !== null) {
+            llm_log_usage($modelA, $prompt, $resultA['text']);
+            llm_log_usage($modelB, $prompt, $resultB['text']);
         }
-        return ['a' => $a, 'b' => $b];
+
+        return ['a' => $resultA ?? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => 'Failed after retries', 'status' => 0, 'latency_ms' => 0],
+                'b' => $resultB ?? ['ok' => false, 'text' => '', 'streamed' => false, 'error' => 'Failed after retries', 'status' => 0, 'latency_ms' => 0]];
     }
 }
 
@@ -1449,23 +1636,54 @@ if (!function_exists('llm_call_one')) {
             return llm_failure('The PHP cURL extension is not installed.');
         }
 
-        $started = microtime(true);
-        $ch = llm_build_handle($model, $prompt, $system, $history, $style, $images);
-        if (is_string($ch)) {
-            return llm_failure($ch);
+        // Check circuit breaker before starting
+        $circuitMsg = llm_check_circuit_breaker($model);
+        if ($circuitMsg !== null) {
+            return llm_failure($circuitMsg);
         }
 
-        $raw = curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $curlErr = curl_error($ch);
-        curl_close($ch);
+        $started = microtime(true);
+        $maxRetries = llm_retry_config()['max_retries'];
+        $retries = 0;
+        $result = null;
+        $raw = null;
 
-        $result = llm_handle_result(
-            $raw === false ? null : (string) $raw,
-            $status,
-            $curlErr,
-            (int) round((microtime(true) - $started) * 1000)
-        );
+        while ($retries <= $maxRetries) {
+            $ch = llm_build_handle($model, $prompt, $system, $history, $style, $images);
+            if (is_string($ch)) {
+                $result = llm_failure($ch);
+                break;
+            }
+
+            $raw = curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+
+            $result = llm_handle_result(
+                $raw === false ? null : (string) $raw,
+                $status,
+                $curlErr,
+                (int) round((microtime(true) - $started) * 1000)
+            );
+
+            if ($result['ok']) {
+                break;
+            }
+
+            // Only retry if the error is transient
+            $isRetryable = llm_is_retryable_error($status, $curlErr) || llm_is_timeout((int) round((microtime(true) - $started) * 1000));
+            if (!$isRetryable) {
+                break;
+            }
+
+            $retries++;
+            if ($retries <= $maxRetries) {
+                $delayMs = llm_compute_backoff_delay($retries);
+                usleep($delayMs * 1000);
+            }
+        }
+
         llm_record_outcome($model, $result);
 
         if (!empty($result['ok'])) {

@@ -148,7 +148,7 @@ configuration that has no business in a public web root.
 | `README.md`, `HANDOFF.md`, `.env.example` | Not required at runtime. `.env.example` is a template, not a config. |
 | `database.db.bak-*`, `.env.bak-*` | Secret copies of the database and the credentials. Never upload these. |
 | `live_models.json` | Local scratch from a model sync. Regenerated, not shipped. |
-| `frontend/` | The archived Next.js copy. It is a different deployment target and is not served by this app. |
+| `frontend/` | The Next.js copy. It is a **separate deployment target (Vercel)** with its own proxy to this PHP backend (`BACKEND_BASE` + `BACKEND_PROXY_SECRET`); it is never uploaded into this web root and is not served by this app. |
 | `.git/`, `.vscode/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` | Local tooling and agent state. `.hallmark/salt` is a local secret; none of it is needed at runtime. |
 
 The per-directory `.htaccess` deny rules (`includes/`, `migrations/`,
@@ -364,8 +364,10 @@ Everything from here on applies to both the first install and an update.
 3. **Probe the denials** — request `/.env` and `/database.db`; both must
    return 403/404, never 200.
 4. **Security headers** — `X-Content-Type-Options`, `Referrer-Policy`,
-   `Permissions-Policy`, `X-Frame-Options` are all set by `.htaccess`;
-   confirm they appear in responses.
+   `Permissions-Policy`, `X-Frame-Options` are set by `.htaccess`;
+   `Strict-Transport-Security` is sent on HTTPS responses; PHP pages also
+   send a nonce-based `Content-Security-Policy`. Confirm they appear in
+   responses.
 5. **Limits** — raise `memory_limit` (leaderboard bootstrap + Bradley-Terry
    fit) and `max_execution_time` to at least 120s (battle cURL fan-out). If
    the plan caps `max_execution_time` at 30s, lower
@@ -397,7 +399,12 @@ for u in \
   "https://chataiopensource.com/migrations/20261216_usage_cost.sql" \
   "https://chataiopensource.com/migrations/20261217_deactivate_removed_models.sql" \
   "https://chataiopensource.com/tests/run.php" \
-  "https://chataiopensource.com/tools/bt_refresh.php" ; do
+  "https://chataiopensource.com/tools/bt_refresh.php" \
+  "https://chataiopensource.com/scripts/deploy.conf" \
+  "https://chataiopensource.com/backups/" \
+  "https://chataiopensource.com/docs/DEPLOY.md" \
+  "https://chataiopensource.com/frontend/package.json" \
+  "https://chataiopensource.com/.git/config" ; do
   printf "%-70s %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u")"
 done
 ```
@@ -411,6 +418,9 @@ done
 | `/migrations/*.sql` | 403/404 | Schema and migration SQL. `.sql` is denied by the root `<FilesMatch>`. |
 | `/tests/run.php` | 403/404 | The regression suite. Must not be web-reachable. |
 | `/tools/*.php` | 403/404 | Background scripts. |
+| `/scripts/deploy.conf` | 403/404 | Real host/user deploy config. |
+| `/backups/*` | 403/404 | Local database dumps and site archives. Keep this folder outside `public_html` too. |
+| `/docs/*`, `/frontend/*` | 403/404 | Internal docs and the separate Next.js tree. |
 
 Also confirm the response body is empty for anything that returns 403 — a
 403 that still echoes the file's contents is not a denial. And confirm the

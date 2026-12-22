@@ -28,35 +28,41 @@ interface LiveTurn {
 
 async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(path, { cache: "no-store" });
-  let data: any = null;
+  let data: unknown = null;
   try {
     data = await res.json();
   } catch {
     /* ignore */
   }
-  if (!res.ok || !data?.ok) {
-    throw new Error(data?.error ?? `Request failed (HTTP ${res.status}).`);
+  if (!res.ok || typeof data !== "object" || data === null || !("ok" in data) || !data.ok) {
+    const error = typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
+      ? data.error
+      : `Request failed (HTTP ${res.status}).`;
+    throw new Error(error);
   }
   return data as T;
 }
 
-async function apiPost(body: Record<string, unknown>): Promise<any> {
+async function apiPost<T>(body: Record<string, unknown>): Promise<T> {
   const res = await fetch("/api/threads.php", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
   });
-  let data: any = null;
+  let data: unknown = null;
   try {
     data = await res.json();
   } catch {
     /* ignore */
   }
-  if (!res.ok || !data?.ok) {
-    throw new Error(data?.error ?? `Request failed (HTTP ${res.status}).`);
+  if (!res.ok || typeof data !== "object" || data === null || !("ok" in data) || !data.ok) {
+    const error = typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
+      ? data.error
+      : `Request failed (HTTP ${res.status}).`;
+    throw new Error(error);
   }
-  return data;
+  return data as T;
 }
 
 export default function WorkspacePage() {
@@ -86,12 +92,16 @@ export default function WorkspacePage() {
     loadThreads();
     fetchModels()
       .then((ms) => {
-        const active = ms.filter((m) => m.active !== 0);
-        setModels(active);
-        const agentA = active.findIndex((m) => m.model_type === "agent");
-        const agentB = active.findIndex((m, i) => m.model_type === "agent" && i !== agentA);
-        setModelA(active[agentA >= 0 ? agentA : 0]?.id ?? 0);
-        setModelB(active[agentB >= 0 ? agentB : 1]?.id ?? 0);
+        const active = ms.filter((m) => m.active !== 0 && m.ready !== false);
+        const chatCompatible = active.filter(
+          (m) => m.model_type === "chat" || m.model_type === "router" || !m.model_type,
+        );
+        const pool = chatCompatible.length
+          ? chatCompatible
+          : active.filter((m) => m.model_type !== "agent");
+        setModels(pool);
+        setModelA(pool[0]?.id ?? 0);
+        setModelB(pool[1]?.id ?? pool[0]?.id ?? 0);
       })
       .catch(() => {});
   }, [loadThreads]);
@@ -116,7 +126,7 @@ export default function WorkspacePage() {
 
   const newThread = async () => {
     try {
-      const data = await apiPost({ action: "create" });
+      const data = await apiPost<{ thread: { id: number } }>({ action: "create" });
       setCurrentId(data.thread.id);
       setTitle("New chat");
       setMessages([]);
@@ -140,7 +150,7 @@ export default function WorkspacePage() {
     let tid = currentId;
     if (!tid) {
       try {
-        const data = await apiPost({ action: "create" });
+        const data = await apiPost<{ thread: { id: number } }>({ action: "create" });
         tid = data.thread.id;
         setCurrentId(tid);
       } catch (e) {
@@ -166,14 +176,14 @@ export default function WorkspacePage() {
       if (t) {
         setTitle(t);
         try {
-          await apiPost({ action: "title", id: tid, title: t });
+          await apiPost<Record<string, unknown>>({ action: "title", id: tid, title: t });
         } catch {
           /* best-effort */
         }
       }
     }
     try {
-      await apiPost({ action: "log", id: tid, role: "user", content: text });
+      await apiPost<Record<string, unknown>>({ action: "log", id: tid, role: "user", content: text });
     } catch {
       /* best-effort */
     }
@@ -201,8 +211,8 @@ export default function WorkspacePage() {
         { id: -Date.now() + 2, role: "assistant", content: bText, model_label: `${bName} (B)`, created_at: new Date().toISOString() },
       ]);
       await Promise.all([
-        apiPost({ action: "log", id: tid, role: "assistant", content: aText, model_label: `${aName} (A)` }).catch(() => {}),
-        apiPost({ action: "log", id: tid, role: "assistant", content: bText, model_label: `${bName} (B)` }).catch(() => {}),
+        apiPost<Record<string, unknown>>({ action: "log", id: tid, role: "assistant", content: aText, model_label: `${aName} (A)` }).catch(() => {}),
+        apiPost<Record<string, unknown>>({ action: "log", id: tid, role: "assistant", content: bText, model_label: `${bName} (B)` }).catch(() => {}),
       ]);
       setPrompt("");
       await loadThreads();

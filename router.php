@@ -50,8 +50,11 @@ if (!function_exists('router_decide')) {
             return [true, 404, 'Not found.'];
         }
 
-        // Server-side directories (mirrors the .htaccess mod_rewrite rule).
-        if (preg_match('#^/(includes|migrations|tools|tests|storage)(/|$)#', $path) === 1) {
+        // Server-side and development-only directories (mirrors the .htaccess
+        // mod_rewrite rule). docs/, scripts/ and backups/ contain deploy notes,
+        // server config and database dumps; frontend/ is the archived Next.js
+        // tree. None of them may be reachable over HTTP.
+        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|frontend|browser_shots|node_modules|vendor)(/|$)#', $path) === 1) {
             return [true, 404, 'Not found.'];
         }
 
@@ -59,6 +62,12 @@ if (!function_exists('router_decide')) {
 
         // Dotfiles (.env, .env.bak-*, .htaccess, .gitignore, ...).
         if ($base !== '' && $base[0] === '.') {
+            return [true, 403, 'Forbidden.'];
+        }
+
+        // Dot-directories (.git, .claude, .superpowers, ...). Keep
+        // /.well-known available for domain verification.
+        if (preg_match('#(^|/)\.(?!well-known(/|$))#', $path) === 1) {
             return [true, 403, 'Forbidden.'];
         }
 
@@ -72,7 +81,7 @@ if (!function_exists('router_decide')) {
         // Raw server-side sources, logs and backups. .php is deliberately
         // absent: the public pages ARE .php files, so denying them would take
         // the site down.
-        if (preg_match('#\.(sql|log|inc|bak|orig|rej|swp|ini|example|env)([.-]|$)#i', $base) === 1) {
+        if (preg_match('#\.(sql|log|inc|bak|orig|rej|swp|ini|example|env|conf|tar|tgz|zip)([.-]|$)#i', $base) === 1) {
             return [true, 403, 'Forbidden.'];
         }
 
@@ -177,6 +186,9 @@ if (php_sapi_name() === 'cli-server') {
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
     header('X-Frame-Options: SAMEORIGIN');
+    if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+        header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
+    }
     [$handled, $status, $message] = router_decide($_SERVER['REQUEST_URI'] ?? '/');
     if (!$handled) {
         // Static assets are served here instead of falling through, for one

@@ -19,8 +19,10 @@
 #      backup fails.
 #   4. Snapshot the remote code, upload the release, extract, and migrate in
 #      place.
-#   5. Health check: homepage 200, /.env and /database.db blocked. Restore the
-#      old code on failure.
+#   5. Backend health check on HEALTH_URL (the PHP API host): /api/config.php
+#      and /api/leaderboard.php must be 200, /.env and /database.db must be
+#      blocked. A Vercel frontend check is optional and never gates this deploy.
+#      Restore the old code on failure.
 #
 # On any failure from the extract step on, the pre-deploy code snapshot is
 # restored. The database is NEVER restored automatically - the manual restore
@@ -48,16 +50,20 @@ for v in HOST USER REMOTE_SITE BACKUP_DIR HEALTH_URL; do
   eval "val=\${$v:-}"
   [ -n "$val" ] || { echo "$v is empty in $CONF" >&2; exit 2; }
 done
-# HEALTH_URL must be the live site root.
+# HEALTH_URL must be the PHP backend origin on the API host, NOT the Vercel
+# frontend at the apex: a Vercel 200 must never green-light a backend deploy.
+HEALTH_URL="${HEALTH_URL%/}"
 case "$HEALTH_URL" in
-  https://chataiopensource.com*) : ;;
-  *) echo "HEALTH_URL must be https://chataiopensource.com (got: $HEALTH_URL)" >&2; exit 2 ;;
+  https://api.chataiopensource.com) : ;;
+  *) echo "HEALTH_URL must be https://api.chataiopensource.com (PHP backend); got: $HEALTH_URL" >&2; exit 2 ;;
 esac
 
 # Everything DEPLOY.md's allowlist says must NOT reach the server.
 EXCLUDES=(
   ':(exclude)tests'
   ':(exclude)docs'
+  ':(exclude)backups'
+  ':(exclude)browser_shots'
   ':(exclude).claude'
   ':(exclude)frontend'
   ':(exclude)live_models.json'
@@ -65,6 +71,9 @@ EXCLUDES=(
   ':(exclude)HANDOFF.md'
   ':(exclude)CLAUDE.md'
   ':(exclude)SECURITY.md'
+  ':(exclude)AUDIT.md'
+  ':(exclude)lint-next.txt'
+  ':(exclude)skills-lock.json'
   ':(exclude).env.example'
   ':(exclude).gitignore'
   ':(exclude).git'
@@ -74,13 +83,15 @@ EXCLUDES=(
   ':(exclude).superpowers'
   ':(exclude).freebuff'
   ':(exclude).deploy-work'
+  ':(exclude)*.bak'
+  ':(exclude)*.db'
 )
 
 WORK="$ROOT/.deploy-work"
 rm -rf "$WORK"; mkdir -p "$WORK"
 
 SSH_KEY_OPT=()
-[ -n "${SSH_KEY:-}" ] && SSH_KEY_OPT=(-i "$SSH_KEY")
+if [ -n "${SSH_KEY:-}" ]; then SSH_KEY_OPT=(-i "$SSH_KEY"); fi
 
 say()  { echo "[deploy] $*"; }
 step() { echo; echo "[deploy] --- $* ---"; }
@@ -91,11 +102,13 @@ step() { echo; echo "[deploy] --- $* ---"; }
 PROBE_SITE=""
 
 # ssh_cmd prints the command on a dry run; runs it over ssh otherwise.
+# "${SSH_KEY_OPT[@]}" is truly empty when SSH_KEY is empty: no -i flag and no
+# literal empty argument. No eval: the remote command is passed as one string.
 ssh_cmd() {
   if [ "$DRY_RUN" -eq 1 ]; then
     say "ssh: $*"
   else
-    eval "ssh ${SSH_KEY[*]} -p ${PORT:-22} -o BatchMode=yes ${USER}@${HOST} $*"
+    ssh "${SSH_KEY_OPT[@]}" -p "${PORT:-22}" -o BatchMode=yes "${USER}@${HOST}" "$*"
   fi
 }
 
@@ -108,7 +121,7 @@ probe_paths() {
     echo "$HOME"
     echo "${REMOTE_SITE/#\~/$HOME}"
   else
-    ssh ${SSH_KEY[*]:-} -p "${PORT:-22}" -o BatchMode=yes "${USER}@${HOST}" \
+    ssh "${SSH_KEY_OPT[@]}" -p "${PORT:-22}" -o BatchMode=yes "${USER}@${HOST}" \
       'echo "$HOME"; cd "$HOME" 2>/dev/null && cd "'"$REMOTE_SITE"'" 2>/dev/null && pwd'
   fi
 }
@@ -118,7 +131,7 @@ up() {
   if [ "$DRY_RUN" -eq 1 ]; then
     say "ssh: cat > '$1'   # (receives local file: $2)"
   else
-    cat "$2" | eval "ssh ${SSH_KEY[*]} -p ${PORT:-22} -o BatchMode=yes ${USER}@${HOST} \"cat > '$1'\""
+    cat "$2" | ssh "${SSH_KEY_OPT[@]}" -p "${PORT:-22}" -o BatchMode=yes "${USER}@${HOST}" "cat > '$1'"
   fi
 }
 
@@ -159,7 +172,7 @@ say "site = ${REMOTE_SITE}"
 if [ "$DRY_RUN" -eq 1 ]; then
   say "would verify over ssh: ${REMOTE_SITE}/index.php and ${REMOTE_SITE}/database.db both exist"
 else
-  ok="$(ssh ${SSH_KEY[*]:-} -p "${PORT:-22}" -o BatchMode=yes "${USER}@${HOST}" \
+  ok="$(ssh ${SSH_KEY_OPT[@]+"${SSH_KEY_OPT[@]}"} -p "${PORT:-22}" -o BatchMode=yes "${USER}@${HOST}" \
     "[ -f '${REMOTE_SITE}/index.php' ] && [ -f '${REMOTE_SITE}/database.db' ] && echo ok || echo missing")"
   [ "$ok" = "ok" ] || { echo "[deploy] ${REMOTE_SITE} has no index.php and database.db - aborting" >&2; exit 1; }
   say "site verified: index.php and database.db present"
@@ -200,7 +213,7 @@ LEAK=""
 while IFS= read -r p; do
   [ -z "$p" ] && continue
   case "$p" in
-    tests/*|tests|.env*|database.db|docs/*|docs|frontend/*|frontend|live_models.json|.claude/*|.git/*|README.md|HANDOFF.md|CLAUDE.md|SECURITY.md|.env.example|.vscode/*|.hallmark/*|.hostinger/*|.superpowers/*|.freebuff/*)
+    tests/*|tests|.env*|database.db|*.db|*.bak|docs/*|docs|frontend/*|frontend|live_models.json|.claude/*|.git/*|README.md|HANDOFF.md|CLAUDE.md|SECURITY.md|AUDIT.md|lint-next.txt|skills-lock.json|.env.example|.vscode/*|.hallmark/*|.hostinger/*|.superpowers/*|.freebuff/*)
       LEAK="$p"$'\n'"$LEAK"
       ;;
   esac
@@ -252,16 +265,22 @@ up "${REMOTE_SITE}/release.tar.gz" "$REL_TAR"
 ssh_cmd "set -e; cd '${REMOTE_SITE}'; tar -xzf release.tar.gz; rm -f release.tar.gz; echo 'release extracted over ${REMOTE_SITE}'"
 ssh_cmd "cd '${REMOTE_SITE}' && php migrate.php"
 
-# 5. health check: homepage + secret paths blocked ---------------------------
+# 5. health check: homepage + /api/health.php + secret paths blocked ----------
 step "5/5 health check"
 if [ "$DRY_RUN" -eq 1 ]; then
   say "would GET ${HEALTH_URL} (expect 200)"
-  say "would GET ${HEALTH_URL}/.env and ${HEALTH_URL}/database.db (expect 403/404)"
+  say "would GET ${HEALTH_URL}/api/health.php (expect 200 ok:true)"
+  say "would GET ${HEALTH_URL}/.env, database.db, migrate.php, includes/db.php (expect 403/404)"
 else
   code="$(curl -s -o /dev/null -w '%{http_code}' -L "${HEALTH_URL}" 2>/dev/null || echo 000)"
   [ "$code" = "200" ] || { echo "[deploy] homepage not 200 (got ${code}) - restoring code" >&2; restore_code; exit 1; }
   say "homepage -> 200"
-  for path in .env database.db; do
+  health_body="$(curl -s -w '\n%{http_code}' -L "${HEALTH_URL}/api/health.php" 2>/dev/null || echo '000')"
+  health_code="$(printf '%s\n' "$health_body" | tail -n1)"
+  [ "$health_code" = "200" ] && printf '%s' "$health_body" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' \
+    || { echo "[deploy] /api/health.php failed (HTTP ${health_code}) - restoring code" >&2; restore_code; exit 1; }
+  say "/api/health.php -> 200 ok"
+  for path in .env database.db migrate.php includes/db.php; do
     c="$(curl -s -o /dev/null -w '%{http_code}' -L "${HEALTH_URL}/${path}" 2>/dev/null || echo 000)"
     case "$c" in
       403|404) say "/${path} -> ${c} (blocked)" ;;

@@ -23,7 +23,7 @@ if (!defined('ASSET_VERSION')) {
     // Bump when CSS/JS assets change so browsers drop cached copies. A single
     // constant keeps every asset on the same release stamp instead of a handful
     // of hand-edited ?v=N markers.
-    define('ASSET_VERSION', '4');
+    define('ASSET_VERSION', '5');
 }
 
 if (!function_exists('arena_asset')) {
@@ -75,6 +75,11 @@ if (!function_exists('csp_header')) {
             . "base-uri 'self'; "
             . "form-action 'self' https://checkout.razorpay.com";
         header('Content-Security-Policy: ' . $policy);
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: DENY');
+        header('X-XSS-Protection: 0');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header("Permissions-Policy: camera=(), microphone=(), geolocation=()");
     }
 }
 
@@ -429,7 +434,7 @@ if (!function_exists('arena_sidebar')) {
                     <svg aria-hidden="true"><use href="assets/icons.svg#icon-message"></use></svg>
                     <span>Support</span>
                 </a>
-                <a class="sidebar-link<?= $active === 'privacy' ? ' is-active' : '' ?>" href="privacy.php"<?= $active === 'privacy' ? ' aria-current="page"' : '' ?>
+                <a class="sidebar-link<?= $active === 'privacy' ? ' is-active' : '' ?>" href="privacy.php"<?= $active === 'privacy' ? ' aria-current="page"' : '' ?>>
                     <svg aria-hidden="true"><use href="assets/icons.svg#icon-shield"></use></svg>
                     <span>Privacy</span>
                 </a>

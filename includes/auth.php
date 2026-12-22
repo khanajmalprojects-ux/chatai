@@ -25,11 +25,10 @@ if (!function_exists('auth_session_start')) {
             'lifetime' => 0,
             'path' => '/',
             'httponly' => true,
-            // Over HTTPS the session cookie is cross-site-capable (SameSite=None)
-            // so the Next.js frontend on another origin can authenticate via
-            // credentials:'include'. On plain HTTP (local dev) stay Lax, since
-            // browsers reject SameSite=None without Secure anyway.
-            'samesite' => $secure ? 'None' : 'Lax',
+            // The Next.js frontend proxies /api/* on its own origin, so its
+            // cookies are first-party there. Lax blocks cross-site POSTs while
+            // still working for same-site navigation.
+            'samesite' => 'Lax',
             'secure' => $secure,
         ]);
         session_name('CHATAIO_AUTH');
@@ -76,6 +75,9 @@ if (!function_exists('auth_register')) {
         if (strlen($password) < 8) {
             return ['ok' => false, 'error' => 'Password must be at least 8 characters.'];
         }
+        if (strlen($password) > 200) {
+            return ['ok' => false, 'error' => 'Password is too long (max 200 characters).'];
+        }
         if (preg_match('/\s/', $password)) {
             return ['ok' => false, 'error' => 'Password cannot contain spaces.'];
         }
@@ -86,6 +88,7 @@ if (!function_exists('auth_register')) {
         db_exec('INSERT INTO users (email, password_hash) VALUES (?, ?)', [$email, password_hash($password, PASSWORD_DEFAULT)]);
         $id = (int) db()->lastInsertId();
         auth_session_start();
+        @session_regenerate_id(true);
         $_SESSION['auth_user_id'] = $id;
         return ['ok' => true, 'user' => ['id' => $id, 'email' => $email]];
     }
@@ -105,6 +108,7 @@ if (!function_exists('auth_login')) {
             return ['ok' => false, 'error' => 'Incorrect email or password.'];
         }
         auth_session_start();
+        @session_regenerate_id(true);
         $_SESSION['auth_user_id'] = (int) $row['id'];
         return ['ok' => true, 'user' => ['id' => (int) $row['id'], 'email' => (string) $row['email']]];
     }

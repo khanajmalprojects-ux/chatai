@@ -55,7 +55,7 @@ export default function ComparePage() {
     <div className="lm-container">
       <div className="lm-page-header">
         <h1 className="lm-page-title">Compare</h1>
-        <p className="lm-page-sub">Two named models side-by-side. Unranked — won't move the leaderboard.</p>
+        <p className="lm-page-sub">Two named models side-by-side. Unranked — won&apos;t move the leaderboard.</p>
       </div>
 
       <div className="lm-compare-row">

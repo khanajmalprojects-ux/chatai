@@ -25,6 +25,7 @@ require_once __DIR__ . '/../includes/tools.php';
 require_once __DIR__ . '/../includes/agent.php';
 
 require_method('POST');
+require_proxy();
 
 if (!rate_limit('agent_' . client_ip(), 15, 60)) {
     json_response(['error' => 'Rate limit exceeded. Please try again later.'], 429);

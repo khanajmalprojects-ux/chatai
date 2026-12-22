@@ -51,6 +51,12 @@ arena_sidebar('about');
                     </section>
 
                     <section class="content-section">
+                        <h2>AI for Business</h2>
+                        <p>Beyond the open-source arena, teams that want a working AI product can get hands-on help getting one running on their own infrastructure. The managed install gets you self-hosted, verified, and walked through — on your server or VPS — and the ongoing priority support covers config changes, model setup, bug triage, and advice when you need it.</p>
+                        <p>Prefer to build rather than use off the shelf? Custom builds add a model, an arena, a branded look, or your own providers on top of the base. Details and pricing live on the <a href="support.php" class="text-link">Support</a> page.</p>
+                    </section>
+
+                    <section class="content-section">
                         <h2>Support & Contributing</h2>
                         <p>As a community-driven project, we welcome feedback, bug reports, and contributions. Whether you're a developer who wants to improve the code or a user who wants to help test models, your participation makes chataiopensource.com better for everyone. The project runs on donations and paid setup help — if it is useful to you, please consider supporting it.</p>
                         <?php require_once __DIR__ . '/includes/monetize.php'; ?>

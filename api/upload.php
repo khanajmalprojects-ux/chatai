@@ -20,6 +20,7 @@ require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/media.php';
 
 require_method('POST');
+require_proxy();
 
 if (!rate_limit('upload_' . client_ip(), 30, 300)) {
     json_response(['error' => 'Too many uploads. Please wait a moment.'], 429);

@@ -80,7 +80,7 @@ if (!function_exists('usage_check')) {
         $used = usage_count($ip);
         $limit = usage_free_limit();
         return [
-            'allowed' => $premium || $used < $limit,
+            'allowed' => $premium || $limit <= 0 || $used < $limit,
             'premium' => $premium,
             'used'    => $used,
             'limit'   => $limit,
@@ -161,13 +161,48 @@ if (!function_exists('access_code_for_payment')) {
         if ($row !== null) {
             return ['code' => (string) $row['code'], 'created' => false];
         }
-        $codes = access_code_generate(1);
-        $code = $codes[0];
-        db_exec(
-            'INSERT INTO paid_orders (order_id, email, code) VALUES (?, ?, ?)',
-            [$orderId, $email !== '' ? $email : null, $code]
-        );
-        return ['code' => $code, 'created' => true];
+        $pdo = db();
+        $startedTx = false;
+        try {
+            $startedTx = !$pdo->inTransaction() && $pdo->beginTransaction();
+        } catch (Throwable $e) {
+            $startedTx = false;
+        }
+        try {
+            $existing = db_row('SELECT code FROM paid_orders WHERE order_id = ?', [$orderId]);
+            if ($existing !== null) {
+                if ($startedTx && $pdo->inTransaction()) {
+                    $pdo->commit();
+                }
+                return ['code' => (string) $existing['code'], 'created' => false];
+            }
+            $codes = access_code_generate(1);
+            $code = $codes[0];
+            db_exec(
+                'INSERT OR IGNORE INTO paid_orders (order_id, email, code) VALUES (?, ?, ?)',
+                [$orderId, $email !== '' ? $email : null, $code]
+            );
+            $winner = db_row('SELECT code FROM paid_orders WHERE order_id = ?', [$orderId]);
+            if ($winner !== null && (string) $winner['code'] !== $code) {
+                db_exec("DELETE FROM access_codes WHERE code = ? AND status = 'available'", [$code]);
+                if ($startedTx && $pdo->inTransaction()) {
+                    $pdo->commit();
+                }
+                return ['code' => (string) $winner['code'], 'created' => false];
+            }
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->commit();
+            }
+            return ['code' => $code, 'created' => true];
+        } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                try {
+                    $pdo->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            throw $e;
+        }
     }
 }
 

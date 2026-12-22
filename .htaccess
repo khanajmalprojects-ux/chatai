@@ -53,7 +53,14 @@
 # --- Never serve raw server-side sources, logs or backups -----------------
 # .php is deliberately absent: those files must keep executing. The ([.-]|$)
 # tail covers suffixed copies (schema.sql.bak, x.bak-1, ...) like router.php.
-<FilesMatch "\.(sql|log|inc|bak|orig|rej|swp|ini|example|env)([.-]|$)">
+<FilesMatch "\.(sql|log|inc|bak|orig|rej|swp|ini|example|env|conf|tar|tgz|zip)([.-]|$)">
+    Require all denied
+</FilesMatch>
+
+# Markdown docs (README, SECURITY, launch-copy, etc.) are developer-only.
+# The FilesMatch above already denies `.sql`, `.env`, `.bak` etc. — add `.md`
+# here so they are blocked too.
+<FilesMatch "\.md([.-]|$)">
     Require all denied
 </FilesMatch>
 
@@ -111,6 +118,8 @@ ErrorDocument 404 /404.html
     # Same-origin only: the search dialog, leaderboard and share pages are
     # useless inside someone else's iframe (clickjacking).
     Header always set X-Frame-Options "SAMEORIGIN"
+    # HSTS only on HTTPS responses (env=HTTPS keeps it off plain HTTP dev).
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains" env=HTTPS
 </IfModule>
 
 # --- Uploads -------------------------------------------------------------
@@ -127,5 +136,17 @@ ErrorDocument 404 /404.html
 # so the site still hardens on a server without mod_rewrite.
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(includes|migrations|tools|tests|storage)/ - [R=404,L]
+    # Server-side and development-only directories. Every one of these is in
+    # the web root, so without this rule a copied checkout leaks source, deploy
+    # configs (scripts/deploy.conf) and database backups (backups/).
+    RewriteRule ^(includes|migrations|tools|tests|storage|docs|scripts|backups|frontend|browser_shots|node_modules|vendor)(/|$) - [R=404,L]
+    # Dot-directories (.git, .claude, .superpowers, ...). Keep /.well-known
+    # available for domain verification.
+    RewriteRule (^|/)\.(?!well-known/) - [R=404,L]
+    # Clean URLs: serve /about from about.php when no file or directory
+    # matches. Existing files (index.php, assets/, api/) are never touched.
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^(.+)$ $1.php [L]
 </IfModule>

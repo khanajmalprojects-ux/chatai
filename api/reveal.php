@@ -20,6 +20,7 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
 
 require_method('POST');
+require_proxy();
 
 if (!rate_limit('reveal_' . client_ip(), 60, 60)) {
     json_response(['error' => 'Rate limit exceeded. Please try again later.'], 429);

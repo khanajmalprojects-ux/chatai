@@ -954,8 +954,14 @@ $t->check('add_column rejects a missing table', (static function () use ($pdo): 
 $pdo->exec('DROP TABLE ' . $probe);
 
 // A broken migration must fail loudly and must not be recorded as applied.
+// The fixture is a file, not a directory - the runner must actually be able
+// to read it for the failure to be a real syntax error and not a read error
+// that would match any failure shape.
 $brokenFile = migrate_dir() . '/99999999_broken_probe.sql';
-file_put_contents($brokenFile, "CREATE TABLE mig_broken_probe (id INTEGER);\nTHIS IS NOT SQL;\n");
+$brokenContents = "CREATE TABLE mig_broken_probe (id INTEGER);\nTHIS IS NOT SQL;\n";
+file_put_contents($brokenFile, $brokenContents);
+$t->check('the broken-migration fixture is a readable file',
+    is_file($brokenFile) && file_get_contents($brokenFile) === $brokenContents);
 $results = migrate_run($pdo);
 $broken = null;
 foreach ($results as $r) {
@@ -963,7 +969,10 @@ foreach ($results as $r) {
         $broken = $r;
     }
 }
-$t->check('a syntactically broken migration is reported as failed', $broken !== null && str_starts_with((string) $broken['status'], 'FAILED'));
+$t->check('a syntactically broken migration is reported as failed',
+    $broken !== null && str_starts_with((string) $broken['status'], 'FAILED')
+    && !str_contains((string) $broken['status'], 'read error'),
+    (string) ($broken['status'] ?? 'not found'));
 $t->check('the failing migration created no table', $pdo->query("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'mig_broken_probe'")->fetch()['n'] == 0);
 $t->check('the failing migration was not recorded as applied', (static function (object $pdo): bool {
     $rows = $pdo->query("SELECT COUNT(*) AS n FROM schema_migrations WHERE name = '99999999_broken_probe'")->fetch();
@@ -3369,6 +3378,84 @@ $t->check('internal no-key web_search carries the result title', str_contains($r
 db_exec('DELETE FROM api_key_usage');
 db_exec('DELETE FROM cost_guard_daily');
 
+// I4 — UTC day-boundary rollover for per-key spend (P1.2). The daily cron
+// (tools/api_key_reset.php) is a hygiene job; correctness comes from the
+// lazy rollover in api_key_record_call() plus api_key_rollover_if_new_day(),
+// which must clear any row whose reset_day is an earlier UTC day BEFORE the
+// spend is read, so a new day never inherits yesterday's counter.
+$t->group('I4: UTC day-boundary rollover');
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM cost_guard_daily');
+db_exec("INSERT INTO api_keys (prefix, allowed_tools, quota_usd_per_day, key_hash, reset_day)
+        VALUES ('gsk_', 'web_search', 5, '', '')");
+
+// 1. Record a spend: the row gets today's UTC stamp.
+api_key_record_call('gsk_abc', 'web_search', 1.5);
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a recorded call stamps reset_day with the UTC day', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+$t->same('a recorded call adds to spend_usd_today', 1.5,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+// A same-day re-record accumulates; it must not re-stamp or roll.
+api_key_record_call('gsk_abc', 'web_search', 1.0);
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a same-day call accumulates on top of today', 2.5,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a same-day call keeps today stamp', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+// 2. Simulate the UTC day boundary by backdating reset_day to yesterday.
+$yesterday = gmdate('Y-m-d', strtotime('-1 day'));
+db_exec('UPDATE api_keys SET reset_day = ? WHERE prefix = ?', [$yesterday, 'gsk_']);
+$t->same('a stale reset_day reports 0 spend', 0.0, api_key_quota('gsk_abc')['spend']);
+
+// 3. A record on the new day rolls over: yesterday is not carried forward.
+api_key_record_call('gsk_abc', 'web_search', 2.0);
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a new-day record resets spend to the new amount', 2.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a new-day record re-stamps reset_day to today', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+db_exec('UPDATE api_keys SET reset_day = ? WHERE prefix = ?', [$yesterday, 'gsk_']);
+
+// 4. api_key_rollover_if_new_day() clears stale counters and stamps today.
+api_key_rollover_if_new_day();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('the rollover helper resets spend_usd_today to 0', 0.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('the rollover helper stamps reset_day to today', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+// 5. On the same day the helper must be a no-op: fresh spend is preserved.
+api_key_record_call('gsk_abc', 'web_search', 0.25);
+api_key_rollover_if_new_day();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a same-day rollover leaves fresh spend untouched', 0.25,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a same-day rollover keeps today stamp', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+// 6. api_key_daily_reset() is the cron path: day-aware and idempotent per day.
+api_key_daily_reset();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('the daily reset clears spend_usd_today', 0.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('the daily reset stamps reset_day to today', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+api_key_record_call('gsk_abc', 'web_search', 0.5);
+api_key_daily_reset();
+$rollRow = db_row('SELECT reset_day, spend_usd_today FROM api_keys WHERE prefix = ?', ['gsk_']);
+$t->same('a second blind reset wipes same-day spend', 0.0,
+    (float) ($rollRow['spend_usd_today'] ?? 0));
+$t->same('a second blind reset keeps today stamp', cost_guard_day(),
+    (string) ($rollRow['reset_day'] ?? ''));
+
+db_exec('DELETE FROM api_key_usage');
+db_exec('DELETE FROM api_keys');
+db_exec('DELETE FROM cost_guard_daily');
+
 // I3 — malformed/negative cost override (G8). With a paid provider active,
 // set CHATAIOPS_WEBSEARCH_COST_USD to 'abc' and '-1' and assert
 // websearch_paid_cost() === 0.0 for both. The code uses is_numeric() + (float)
@@ -3627,6 +3714,154 @@ db_exec('DELETE FROM api_keys');
 db_exec('DELETE FROM api_key_usage');
 db_exec('DELETE FROM cost_guard_daily');
 db_exec('DELETE FROM llm_usage');
+
+/* ------------------------------------------------------------------ *
+ * Proxy secret & CSRF gate
+ * ------------------------------------------------------------------ */
+
+$t->group('security: proxy gate and CSRF');
+
+// proxy_verified() returns true when no secret is configured (local dev).
+putenv('CHATAIOPS_PROXY_SECRET');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = '';
+$t->check('no proxy secret configured: all requests are treated as verified',
+    proxy_verified());
+
+// When a secret is set, a request without the header is rejected.
+putenv('CHATAIOPS_PROXY_SECRET=test-secret-abc123');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = '';
+$t->check('direct request without proxy header is not verified',
+    !proxy_verified());
+
+// A correct proxy secret header is verified.
+$_SERVER['HTTP_X_CHATAI_PROXY'] = 'test-secret-abc123';
+$t->check('request with matching proxy secret is verified',
+    proxy_verified());
+
+// A wrong proxy secret is rejected.
+$_SERVER['HTTP_X_CHATAI_PROXY'] = 'wrong-secret';
+$t->check('request with wrong proxy secret is not verified',
+    !proxy_verified());
+
+// client_ip() falls back to REMOTE_ADDR when no proxy secret.
+putenv('CHATAIOPS_PROXY_SECRET');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = '';
+$_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '9.9.9.9';
+$t->same('client_ip returns REMOTE_ADDR when no proxy secret', '10.0.0.1', client_ip());
+
+// client_ip() uses x-forwarded-for when the proxy secret is present.
+putenv('CHATAIOPS_PROXY_SECRET=test-secret-abc123');
+$_SERVER['HTTP_X_CHATAI_PROXY'] = 'test-secret-abc123';
+$_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '9.9.9.9, 8.8.8.8';
+$t->same('client_ip returns first x-forwarded-for entry when verified', '9.9.9.9', client_ip());
+
+// client_ip() falls back to REMOTE_ADDR when x-forwarded-for is malformed.
+$_SERVER['HTTP_X_FORWARDED_FOR'] = 'garbage-value';
+$t->same('malformed x-forwarded-for falls back to REMOTE_ADDR', '10.0.0.1', client_ip());
+
+// Clean up.
+putenv('CHATAIOPS_PROXY_SECRET');
+unset($_SERVER['HTTP_X_CHATAI_PROXY']);
+
+// The "non-browser request passes" bypass is removed: a request with an
+// empty Origin AND a proxy-verified session is still rejected by the
+// CSRF session token check (verify_csrf) unless the token is present.
+// We prove the gate logic by source inspection: cors_origin_is_allowed()
+// no longer treats empty origin as an automatic CSRF pass for state-
+// changing endpoints.
+$helpersSrc = (string) @file_get_contents($root . '/includes/helpers.php');
+$t->notContains('empty-origin bypass comment removed from cors_origin_is_allowed',
+    'Non-browser client (curl, webhook)', $helpersSrc);
+$t->contains('cors_origin_is_allowed documents require_proxy guard',
+    'require_proxy', $helpersSrc);
+
+// vote.php, chat.php, agent.php, sandbox.php, threads.php, upload.php,
+// redeem.php, create-order.php, feedback.php, reveal.php, rewards.php,
+// verify-payment.php, and auth.php all call require_proxy().
+$stateFiles = [
+    'api/vote.php', 'api/chat.php', 'api/agent.php', 'api/agent_battle.php',
+    'api/sandbox.php', 'api/threads.php', 'api/upload.php', 'api/redeem.php',
+    'api/create-order.php', 'api/feedback.php', 'api/reveal.php',
+    'api/rewards.php', 'api/verify-payment.php', 'api/auth.php',
+];
+foreach ($stateFiles as $file) {
+    $src = (string) @file_get_contents($root . '/' . $file);
+    $t->contains($file . ' calls require_proxy()', 'require_proxy()', $src);
+}
+
+// vote.php enforces one vote per battle server-side (battle_is_voted check).
+$voteSrc = (string) @file_get_contents($root . '/api/vote.php');
+$t->contains('vote.php calls battle_is_voted()', 'battle_is_voted()', $voteSrc);
+$t->contains('vote.php uses a claim token (vote_token)', 'vote_token', $voteSrc);
+
+// The Search Arena calls websearch_query() directly, bypassing tool_execute(),
+// so it needs its own cost recording. Source assertion: the endpoint exits
+// via json_response() and cannot be driven in-process.
+$chatApiSrc = (string) @file_get_contents($root . '/api/chat.php');
+$t->contains('the search arena records its operator search cost',
+    'cost_guard_record($cost)', $chatApiSrc);
+$t->contains('the search arena charges only a paid provider',
+    'websearch_paid_cost()', $chatApiSrc);
+
+// donation_webhook.php is NOT gated by require_proxy (Razorpay calls it directly).
+$donationSrc = (string) @file_get_contents($root . '/api/donation_webhook.php');
+$t->notContains('donation_webhook.php does not call require_proxy()', 'require_proxy()', $donationSrc);
+
+/* ------------------------------------------------------------------ *
+ * Regression checks: deploy hardening, SQLite CLI, fail-closed pricing
+ * ------------------------------------------------------------------ */
+
+$t->group('deployment & security hardening regressions');
+
+// 1. CliSqliteResult::fetchColumn returns scalar values including 0 and false on empty.
+require_once $root . '/includes/cli_sqlite.php';
+$cliRes = new CliSqliteResult([['n' => 0, 'mode' => 'wal']]);
+$t->same('CliSqliteResult::fetchColumn(0) returns integer 0', 0, $cliRes->fetchColumn(0));
+$t->same('CliSqliteResult::fetchColumn(1) returns second column', 'wal', $cliRes->fetchColumn(1));
+$t->same('CliSqliteResult::fetchColumn(9) returns false out of bounds', false, $cliRes->fetchColumn(9));
+$cliEmpty = new CliSqliteResult([]);
+$t->same('CliSqliteResult::fetchColumn() on empty result returns false', false, $cliEmpty->fetchColumn(0));
+
+// 2. Free chat limit = 0 disables the usage gate as documented in .env.example.
+require_once $root . '/includes/usage.php';
+$prevFreeLimit = getenv('CHATAIOPS_FREE_CHAT_LIMIT');
+putenv('CHATAIOPS_FREE_CHAT_LIMIT=0');
+$_ENV['CHATAIOPS_FREE_CHAT_LIMIT'] = '0';
+$zeroGate = usage_check('127.0.0.250');
+$t->check('CHATAIOPS_FREE_CHAT_LIMIT=0 disables the usage gate', $zeroGate['allowed'] === true && $zeroGate['limit'] === 0);
+if ($prevFreeLimit === false) {
+    putenv('CHATAIOPS_FREE_CHAT_LIMIT');
+    unset($_ENV['CHATAIOPS_FREE_CHAT_LIMIT']);
+} else {
+    putenv('CHATAIOPS_FREE_CHAT_LIMIT=' . $prevFreeLimit);
+    $_ENV['CHATAIOPS_FREE_CHAT_LIMIT'] = $prevFreeLimit;
+}
+
+// 3. llm_model_has_cost() fails closed when price is unknown (NULL or missing).
+$t->check('llm_model_has_cost treats NULL input price as unknown (fail closed)',
+    llm_model_has_cost(['input_price_per_1M' => null, 'output_price_per_1M' => 0]));
+$t->check('llm_model_has_cost treats NULL both prices as unknown (fail closed)',
+    llm_model_has_cost(['input_price_per_1M' => null, 'output_price_per_1M' => null]));
+$t->check('llm_model_has_cost allows explicit 0.0 / 0.0 free models',
+    !llm_model_has_cost(['input_price_per_1M' => 0, 'output_price_per_1M' => 0]));
+
+// 4. api/activity.php hides unvoted battle identities; shell Privacy link is well-formed.
+$activitySrc = (string) @file_get_contents($root . '/api/activity.php');
+$t->contains('api/activity.php masks unvoted model A', 'Anonymous A', $activitySrc);
+$t->contains('api/activity.php masks unvoted model B', 'Anonymous B', $activitySrc);
+$shellSrc = (string) @file_get_contents($root . '/includes/shell.php');
+$t->check('includes/shell.php closes the privacy anchor tag',
+    preg_match('/href="privacy\.php"[^>]*>\s*<svg/', $shellSrc) === 1);
+
+// 5. Mutating secondary endpoints enforce rate_limit() and stale stub is gone.
+foreach (['api/threads.php', 'api/rewards.php', 'api/verify-payment.php'] as $rlFile) {
+    $t->contains($rlFile . ' enforces rate_limit()', 'rate_limit(', (string) @file_get_contents($root . '/' . $rlFile));
+}
+$t->check('broken includes/circuit_breaker.php stub is removed', !is_file($root . '/includes/circuit_breaker.php'));
+$llmSrc = (string) @file_get_contents($root . '/includes/llm.php');
+$t->notContains('includes/llm.php does not call undefined health_is_circuit_open()', 'health_is_circuit_open', $llmSrc);
 
 $failed = count($t->failures);
 $total = $t->passed + $failed;

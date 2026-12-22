@@ -21,6 +21,7 @@ require_once __DIR__ . '/../includes/websearch.php';
 require_once __DIR__ . '/../includes/imagegen.php';
 
 require_method('POST');
+require_proxy();
 
 $clientIp = get_client_ip();
 if (!rate_limit('chat_' . $clientIp, 20, 60)) {
@@ -81,7 +82,6 @@ if (!$gate['allowed']) {
         'upgrade_url' => 'support.php',
     ], 429);
 }
-usage_record($clientIp, $expectedChats);
 
 // Vision inputs: up to 4 data-URI / https images in JSON, or battle_media rows
 // attached by api/upload.php on follow-up turns.
@@ -102,7 +102,7 @@ $pdo = get_db();
 // instead of mid-battle.
 $ready = fetch_ready_models_for_arena($arena);
 if ($ready === [] && $arena === 'video') {
-    json_response(['error' => 'The Video arena needs a video-capable model. Set CHATAIOPS_VIDEO_API_KEY and add a video model in admin.'], 501);
+    json_response(['error' => 'The Video arena needs a video-capable model. Set CHATAIOPS_VIDEO_API_KEY and configure a video model.'], 501);
 }
 if ($ready === []) {
     json_response(['error' => 'No models are ready for the ' . (arena_get($arena)['label'] ?? $arena) . '. Add API keys to .env or keep the local demo models active.'], 500);
@@ -151,7 +151,7 @@ if ($existing !== null) {
             if ($router === null) {
                 json_response([
                     'error' => 'No router is configured for the ' . (arena_get($arena)['label'] ?? $arena) . '.',
-                    'hint' => 'Add a model with type "Router" in admin and give it a key (for example OpenRouter\'s openrouter/auto).',
+                    'hint' => 'Configure a model with type "Router" (for example OpenRouter\'s openrouter/auto) and set its API key.',
                 ], 501);
             }
             $modelA = $router;
@@ -197,6 +197,8 @@ if ($existing !== null) {
         [$modelA, $modelB] = $pair;
         $turnIndex = 1;
     }
+
+    usage_record($clientIp, $expectedChats);
 
     // Agent Arena: both sides run as autonomous tool-using agents and the battle
     // is stored exactly like a normal ranked battle, so voting/reveal/share all
@@ -289,6 +291,14 @@ if ($arena === 'search' && $turnIndex === 1) {
         $searchResults = $found['results'] ?? [];
         $block = websearch_grounding_block($searchResults);
         if ($block !== '') { $system = trim(($system !== null ? $system . "\n\n" : '') . $block); }
+        // The operator's search key paid for this query - but only a PAID
+        // provider costs anything. DuckDuckGo is free, so charging it would
+        // inflate the operator's recorded spend and trip the global cap on
+        // searches that cost nothing.
+        $cost = websearch_paid_cost();
+        if ($cost > 0 && $searchResults !== [] && function_exists('cost_guard_record')) {
+            cost_guard_record($cost);
+        }
     } catch (Throwable) { $searchResults = []; }
 }
 

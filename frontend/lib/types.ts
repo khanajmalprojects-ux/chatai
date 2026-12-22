@@ -17,8 +17,12 @@ export interface AppConfig {
   ok: boolean;
   arenas: ArenaInfo[];
   categories: Category[];
-  presets?: { slug: string; name: string }[];
-  limits?: Record<string, number>;
+  presets?: { slug: string; label?: string; name?: string }[];
+  limits?: {
+    prompt_max?: number;
+    prompt_max_by_arena?: Record<string, number>;
+    [key: string]: unknown;
+  };
 }
 
 export interface ModelSummary {

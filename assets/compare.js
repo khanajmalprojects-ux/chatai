@@ -208,7 +208,7 @@
             if (!data.battle_id) {
                 throw new R.ApiError('The server did not return a battle id.', 500);
             }
-            state.battleId = data.battleId;
+            state.battleId = data.battle_id;
             els.votePanel.hidden = false;
             setVoteEnabled(true);
 

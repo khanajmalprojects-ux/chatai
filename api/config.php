@@ -101,6 +101,14 @@ if ($noneMatch !== '') {
             http_response_code(304);
             header('ETag: ' . $etag);
             header('Cache-Control: public, max-age=3600, must-revalidate');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Frame-Options: DENY');
+            header('X-XSS-Protection: 0');
+            header('Referrer-Policy: strict-origin-when-cross-origin');
+            header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+            if ((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') {
+                header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
+            }
             exit;
         }
     }
@@ -113,6 +121,13 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: public, max-age=3600, must-revalidate');
 header('ETag: ' . $etag);
 header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('X-XSS-Protection: 0');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+if ((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') {
+    header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
+}
 echo json_encode(
     $payload,
     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE

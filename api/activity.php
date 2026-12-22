@@ -54,7 +54,7 @@ foreach ($rows as $row) {
         'prompt' => truncate(clean_text((string) $row['prompt'], 600), 120),
         'voted' => $voted,
         'ts' => (string) ($voted ? $row['voted_at'] : $row['timestamp']),
-        'model_a' => [
+        'model_a' => $voted ? [
             'id' => (int) $row['model_a_id'],
             'name' => model_display_name([
                 'name' => $row['name_a'],
@@ -62,8 +62,11 @@ foreach ($rows as $row) {
                 'codename_label' => $row['codename_label_a'],
                 'provider' => $row['provider_a'],
             ]),
+        ] : [
+            'id' => null,
+            'name' => 'Anonymous A',
         ],
-        'model_b' => [
+        'model_b' => $voted ? [
             'id' => (int) $row['model_b_id'],
             'name' => model_display_name([
                 'name' => $row['name_b'],
@@ -71,6 +74,9 @@ foreach ($rows as $row) {
                 'codename_label' => $row['codename_label_b'],
                 'provider' => $row['provider_b'],
             ]),
+        ] : [
+            'id' => null,
+            'name' => 'Anonymous B',
         ],
     ];
 }

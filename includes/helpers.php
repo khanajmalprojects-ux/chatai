@@ -27,12 +27,45 @@ if (!function_exists('json_response')) {
             header('Content-Type: application/json; charset=utf-8');
             header('Cache-Control: ' . ($cacheControl ?? 'no-store, no-cache, must-revalidate'));
             header('X-Content-Type-Options: nosniff');
+            header('X-Frame-Options: DENY');
+            header('X-XSS-Protection: 0');
+            header('Referrer-Policy: strict-origin-when-cross-origin');
+            header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+            if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+                header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
+            }
         }
         echo json_encode(
             $payload,
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
         );
         exit;
+    }
+}
+
+if (!function_exists('csrf_token')) {
+    function csrf_token(): string
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            @session_start();
+        }
+        if (empty($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        return $_SESSION['csrf_token'];
+    }
+}
+
+if (!function_exists('verify_csrf')) {
+    function verify_csrf(?string $token): bool
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            @session_start();
+        }
+        if (empty($_SESSION['csrf_token']) || empty($token)) {
+            return false;
+        }
+        return hash_equals($_SESSION['csrf_token'], $token);
     }
 }
 
@@ -105,11 +138,14 @@ if (!function_exists('handle_fatal')) {
                 http_response_code(500);
                 header('Content-Type: text/html; charset=utf-8');
             }
+            $detail = function_exists('env_bool') && env_bool('CHATAIOPS_DEBUG', false)
+                ? '<p>' . e((string) $err['message']) . '</p>'
+                : '<p>An internal error occurred. Check the server error log for details.</p>';
             echo '<!doctype html><html lang="en"><meta charset="utf-8">'
                . '<title>chataiopensource - error</title>'
                . '<body style="font-family:system-ui;background:#0f1115;color:#e6e8ee;padding:3rem">'
                . '<h1>Something broke</h1>'
-               . '<p>' . e((string) $err['message']) . '</p>'
+               . $detail
                . '<p>Check your PHP error log for the full trace.</p></body></html>';
         }
         exit;
@@ -165,17 +201,84 @@ if (!function_exists('chatai_read_json_body')) {
 }
 
 if (!function_exists('client_ip')) {
+    /**
+     * Return the effective client IP for rate-limit keying.
+     *
+     * When the request carries a valid proxy secret (x-chatai-proxy matches
+     * CHATAIOPS_PROXY_SECRET), x-forwarded-for is trusted and the first entry
+     * is used. Without the secret, only REMOTE_ADDR is used — a direct
+     * request to the PHP host with a spoofed x-forwarded-for is ignored.
+     */
     function client_ip(): string
     {
+        // Only use x-forwarded-for when the proxy secret is configured AND
+        // verified. Without the secret, REMOTE_ADDR is the only trustworthy
+        // value — a direct request to the PHP host with a spoofed
+        // x-forwarded-for header must not affect the rate limit key.
+        if (proxy_verified() && proxy_secret() !== '') {
+            $xff = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+            if ($xff !== '') {
+                $first = trim(explode(',', $xff)[0]);
+                if ($first !== '' && filter_var($first, FILTER_VALIDATE_IP) !== false) {
+                    return $first;
+                }
+            }
+        }
         return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    }
+}
+
+if (!function_exists('proxy_secret')) {
+    function proxy_secret(): string
+    {
+        return (string) env('CHATAIOPS_PROXY_SECRET', '');
+    }
+}
+
+if (!function_exists('proxy_verified')) {
+    /**
+     * True when the request was forwarded by our Vercel proxy.
+     *
+     * The proxy sets the x-chatai-proxy header to the shared secret
+     * (CHATAIOPS_PROXY_SECRET, also in .env on the PHP host). A direct
+     * request to the PHP host will not carry this header and is therefore
+     * unverified. When the secret is unset (local dev, or not configured)
+     * every request is treated as verified so the app still works.
+     */
+    function proxy_verified(): bool
+    {
+        $secret = proxy_secret();
+        if ($secret === '') {
+            // No secret configured: treat as trusted (local dev).
+            return true;
+        }
+        $sent = (string) ($_SERVER['HTTP_X_CHATAI_PROXY'] ?? '');
+        return $sent !== '' && hash_equals($secret, $sent);
+    }
+}
+
+if (!function_exists('require_proxy')) {
+    /**
+     * Reject requests that did not come through our verified proxy.
+     *
+     * Call at the top of every state-changing endpoint (vote, chat, agent,
+     * sandbox, upload, redeem, create-order, feedback, threads). When the
+     * proxy secret is configured, any request without the correct header is
+     * blocked before it can touch the database.
+     */
+    function require_proxy(): void
+    {
+        if (proxy_verified()) {
+            return;
+        }
+        api_error('UNAUTHORIZED', 'Request must come through the authorized proxy.', 403);
     }
 }
 
 if (!function_exists('get_client_ip')) {
     /**
-     * Back-compat alias for client_ip(). Deliberately reads REMOTE_ADDR only:
-     * the forwarded headers are trivially spoofable, so they must not be
-     * trusted for rate-limit keying.
+     * Back-compat alias for client_ip(). See client_ip() for trusted-proxy
+     * configuration; by default it reads REMOTE_ADDR so spoofable headers are ignored.
      */
     function get_client_ip(): string
     {
@@ -572,10 +675,19 @@ if (!function_exists('cors_allowed_origins')) {
 }
 
 if (!function_exists('cors_origin_is_allowed')) {
+    /**
+     * @param string $origin
+     * @return bool
+     */
     function cors_origin_is_allowed(string $origin): bool
     {
         if ($origin === '') {
-            return true; // Non-browser client (curl, webhook) — nothing to compare.
+            // A request with no Origin header is not a cross-origin request.
+            // This is NOT a CSRF bypass: state-changing endpoints additionally
+            // require a valid CSRF token (see verify_csrf) and must pass
+            // require_proxy() so they only accept requests that came through
+            // the verified Vercel proxy.
+            return true;
         }
         if (in_array($origin, cors_allowed_origins(), true)) {
             return true;

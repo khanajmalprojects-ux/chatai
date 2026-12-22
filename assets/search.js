@@ -130,9 +130,11 @@
             actions.append(
                 actionLink('index.php', 'Battle', false),
                 actionLink(`compare.php?a=${encodeURIComponent(model.id)}`, 'Compare', false),
-                actionLink(`model.php?id=${encodeURIComponent(model.id)}`, 'Details', false),
-                actionLink(`direct.php?model=${encodeURIComponent(model.id)}`, model.ready ? 'Chat' : 'Details', model.ready)
+                actionLink(`model.php?id=${encodeURIComponent(model.id)}`, 'Details', !model.ready)
             );
+            if (model.ready) {
+                actions.append(actionLink(`direct.php?model=${encodeURIComponent(model.id)}`, 'Chat', true));
+            }
 
             card.append(header, meta, actions);
             grid.appendChild(card);

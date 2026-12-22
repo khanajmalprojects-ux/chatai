@@ -33,6 +33,7 @@ require_once __DIR__ . '/../includes/tools.php';
 require_once __DIR__ . '/../includes/agent.php';
 
 require_method('POST');
+require_proxy();
 
 if (!rate_limit('agent_battle_' . client_ip(), 15, 60)) {
     json_response(['error' => 'Rate limit exceeded. Please try again later.'], 429);
@@ -51,7 +52,7 @@ if (!is_valid_category($category)) {
 
 $ready = fetch_ready_models_for_arena('agents');
 if (count($ready) < 2) {
-    json_error('Need at least two ready agents for the Agent Arena. Add agents in admin or keep the local demo agents active.', 500);
+    json_error('Need at least two ready agents for the Agent Arena. Configure ready agent models or keep the local demo agents active.', 500);
 }
 
 $pair = pick_two_random_models($ready);

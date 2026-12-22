@@ -62,9 +62,25 @@ if (!function_exists('ci_bootstrap')) {
         sort($samples);
 
         $last = count($samples) - 1;
+        $low = round($samples[(int) floor(0.025 * $last)], 1);
+        $high = round($samples[(int) ceil(0.975 * $last)], 1);
+
+        // Ensure the actual rating lies within [low, high]
+        $actualRating = $ratingsById[$modelId] ?? 1000.0;
+        if ($low > $high) {
+            // Swap if bounds are inverted due to rounding
+            [$low, $high] = [$high, $low];
+        }
+        if ($actualRating < $low) {
+            $low = round($actualRating, 1);
+        }
+        if ($actualRating > $high) {
+            $high = round($actualRating, 1);
+        }
+
         return [
-            'low' => round($samples[(int) floor(0.025 * $last)], 1),
-            'high' => round($samples[(int) ceil(0.975 * $last)], 1),
+            'low' => $low,
+            'high' => $high,
         ];
     }
 }
@@ -104,6 +120,14 @@ $models = array_values(array_filter(
     $models,
     static fn (array $m): bool => model_can_fight($m, $arena)
 ));
+
+// Hide demo models (provider="Local", params="Demo") unless DEMO_MODELS=1 is set
+if (env('DEMO_MODELS', '0') !== '1') {
+    $models = array_values(array_filter(
+        $models,
+        static fn (array $m): bool => !(($m['provider'] ?? '') === 'Local' && ($m['params'] ?? '') === 'Demo')
+    ));
+}
 
 require_once __DIR__ . '/../includes/cache.php';
 
@@ -170,9 +194,13 @@ foreach ($ratedVotes as $vote) {
 // Current ratings by id, so the bootstrap can replay games against real
 // opponent strength. Overall uses the stored rating; category replays use
 // their own standings, set further down.
+// Compute ratings only for models with recorded votes.
 $ratingsById = [];
 foreach ($models as $model) {
-    $ratingsById[(int) $model['id']] = (float) $model['elo_rating'];
+    $modelId = (int) $model['id'];
+    if (isset($modelVotes[$modelId]) && $modelVotes[$modelId] > 0) {
+        $ratingsById[$modelId] = (float) $model['elo_rating'];
+    }
 }
 
 $modelTotal = static function (array $model): int {
@@ -182,45 +210,55 @@ $winRate = static function (int $wins, int $total): float {
     return $total > 0 ? round(($wins / $total) * 100, 1) : 0.0;
 };
 
+// Configurable minimum votes threshold for ranking
+$minVotesForRank = env_int('CHATAIOPS_MIN_VOTES_FOR_RANK', 10);
+
 if ($category === 'overall') {
     $rankedModels = array_values(array_filter(
         $models,
-        static fn (array $model): bool => ((int) $model['active']) === 1 || $modelTotal($model) > 0
+        // Exclude active=0 models from the ranked leaderboard
+        static fn (array $model): bool => ((int) $model['active']) === 1
     ));
     usort($rankedModels, static function (array $a, array $b): int {
         $rating = (float) $b['elo_rating'] <=> (float) $a['elo_rating'];
         return $rating !== 0 ? $rating : strcmp((string) $a['name'], (string) $b['name']);
-    });        $rows = [];
-        foreach ($rankedModels as $model) {
-            $total = $modelTotal($model);
-            $id = (int) $model['id'];
-            $ci = ci_bootstrap($ratedVotes, $id, $ratingsById);
-            $rows[] = [
-                'id' => $id,
-                'name' => model_display_name($model),
-                'is_codename' => ((int) ($model['is_codename'] ?? 0)) === 1,
-                'provider' => $model['provider'],
-                'org' => $model['org'] ?: $model['provider'],
-                'organization' => $model['org'] ?: $model['provider'],
-                'license' => $model['license'] ?: null,
-                'params' => $model['params'] ?: null,
-                'context_length' => $model['context_length'] !== null ? (int) $model['context_length'] : null,
-                'release_date' => $model['release_date'] ?: null,
-                'model_type' => (string) ($model['model_type'] ?? 'chat'),
-                'modalities' => (string) ($model['modalities'] ?? 'text'),
-                'supports_vision' => ((int) ($model['supports_vision'] ?? 0)) === 1,
-                'supports_search' => ((int) ($model['supports_search'] ?? 0)) === 1,
-                'rating' => round((float) $model['elo_rating'], 1),
-                'rating_ci_low' => $ci['low'] ?? null,
-                'rating_ci_high' => $ci['high'] ?? null,
-                'input_price_per_1M' => isset($model['input_price_per_1M']) && $model['input_price_per_1M'] !== null ? (float) $model['input_price_per_1M'] : null,
-                'output_price_per_1M' => isset($model['output_price_per_1M']) && $model['output_price_per_1M'] !== null ? (float) $model['output_price_per_1M'] : null,
-                'votes' => $modelVotes[$id] ?? 0,
-                'total_battles' => $total,
-                'win_rate' => $winRate((int) $model['wins'], $total),
-                'active' => (int) $model['active'],
-            ];
-        }
+    });
+
+    $rows = [];
+    foreach ($rankedModels as $model) {
+        $total = $modelTotal($model);
+        $id = (int) $model['id'];
+        $votes = $modelVotes[$id] ?? 0;
+        $provisional = $votes < $minVotesForRank;
+        $ci = ci_bootstrap($ratedVotes, $id, $ratingsById);
+        $rows[] = [
+            'id' => $id,
+            'name' => model_display_name($model),
+            'is_codename' => ((int) ($model['is_codename'] ?? 0)) === 1,
+            'provider' => $model['provider'],
+            'org' => $model['org'] ?: $model['provider'],
+            'organization' => $model['org'] ?: $model['provider'],
+            'license' => $model['license'] ?: null,
+            'params' => $model['params'] ?: null,
+            'context_length' => $model['context_length'] !== null ? (int) $model['context_length'] : null,
+            'release_date' => $model['release_date'] ?: null,
+            'model_type' => (string) ($model['model_type'] ?? 'chat'),
+            'modalities' => (string) ($model['modalities'] ?? 'text'),
+            'supports_vision' => ((int) ($model['supports_vision'] ?? 0)) === 1,
+            'supports_search' => ((int) ($model['supports_search'] ?? 0)) === 1,
+            'rating' => round((float) $model['elo_rating'], 1),
+            'rating_ci_low' => $provisional ? null : ($ci['low'] ?? null),
+            'rating_ci_high' => $provisional ? null : ($ci['high'] ?? null),
+            'input_price_per_1M' => isset($model['input_price_per_1M']) && $model['input_price_per_1M'] !== null ? (float) $model['input_price_per_1M'] : null,
+            'output_price_per_1M' => isset($model['output_price_per_1M']) && $model['output_price_per_1M'] !== null ? (float) $model['output_price_per_1M'] : null,
+            'votes' => $votes,
+            'total_battles' => $total,
+            'win_rate' => $winRate((int) $model['wins'], $total),
+            'active' => (int) $model['active'],
+            'provisional' => $provisional,
+            'rank' => $provisional ? null : null, // Will be set after sorting
+        ];
+    }
         $decidedBattles = count($ratedVotes);
 } else {
         $categoryVotes = array_values(array_filter(
@@ -424,24 +462,6 @@ foreach ($rows as $index => $row) {
     ];
 }
 
-$ratings = array_map(static fn (array $row): float => (float) $row['rating'], $rows);
-$activeRows = array_filter($rows, static fn (array $row): bool => $row['active'] === 1);
-$stats = [
-    'total_models' => count($rows),
-    'active_models' => count($activeRows),
-    'total_battles' => $decidedBattles,
-    'top_rating' => $ratings === [] ? 0.0 : round(max($ratings), 1),
-    'top_model' => $rows[0]['name'] ?? null,
-    'average_rating' => $ratings === [] ? 0.0 : round(array_sum($ratings) / count($ratings), 1),
-    // Models in the current slice whose price we do not know. A price ceiling
-    // cannot exclude these, so the UI has to disclose the gap instead of
-    // implying the visible list is every model inside the budget.
-    'models_without_price' => count(array_filter(
-        $rows,
-        static fn (array $row): bool => ($row['input_price_per_1M'] ?? null) === null
-    )),
-];
-
 $cats = fetch_categories();
 if ($cats === []) {
     $cats = [
@@ -465,10 +485,29 @@ $dataset = [
     'voted' => $decidedBattles,
     'turns' => $countScalar('SELECT COUNT(*) AS n FROM battle_turns'),
     'feedback' => $countScalar('SELECT COUNT(*) AS n FROM vote_feedback'),
-    'models' => (int) ($stats['total_models'] ?? 0),
+    'models' => (int) count($rows),
     'categories' => count($cats),
     'by_category' => [],
 ];
+
+$ratings = array_map(static fn (array $row): float => (float) $row['rating'], $rows);
+$activeRows = array_filter($rows, static fn (array $row): bool => $row['active'] === 1);
+$stats = [
+    'total_models' => count($rows),
+    'active_models' => count($activeRows),
+    // Corrected: total_battles = all battles started (dataset.battles),
+    // total_votes = decided battles (dataset.voted).
+    'total_battles' => $dataset['battles'],
+    'total_votes' => $dataset['voted'],
+    'top_rating' => $ratings === [] ? 0.0 : round(max($ratings), 1),
+    'top_model' => $rows[0]['name'] ?? null,
+    'average_rating' => $ratings === [] ? 0.0 : round(array_sum($ratings) / count($ratings), 1),
+    'models_without_price' => count(array_filter(
+        $rows,
+        static fn (array $row): bool => ($row['input_price_per_1M'] ?? null) === null
+    )),
+];
+
 try {
     $catRows = $pdo->query(
         "SELECT c.label AS label, c.slug AS slug, COUNT(v.id) AS total
@@ -494,8 +533,6 @@ jsonResponse([
     'categories' => $cats,
     'models' => $rows,
     'stats' => $stats,
-    'total_battles' => $decidedBattles,
-    'total_votes' => $storedVotes,
     'dataset' => $dataset,
     'leaderboard' => $legacy,
     // Echoed so the client renders the active filter set instead of guessing it

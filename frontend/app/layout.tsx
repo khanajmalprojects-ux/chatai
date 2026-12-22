@@ -4,6 +4,8 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import AdManager from "@/components/AdManager";
+import ConsentBanner from "@/components/ConsentBanner";
+import CookieSettingsLink from "@/components/CookieSettingsLink";
 import ToastProvider from "@/components/Toast";
 import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
@@ -20,10 +22,21 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "500", "600", "700"],
 });
 
+// CSP nonces need request-time rendering (see proxy.ts).
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://chataiopensource.com"),
   title: "Chatai OpenSource — AI Model Arena & Leaderboard",
   description:
     "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
+  openGraph: {
+    title: "Chatai OpenSource — AI Model Arena & Leaderboard",
+    description:
+      "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
+    url: "https://chataiopensource.com",
+    type: "website",
+  },
 };
 
 const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
@@ -79,14 +92,15 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Nav />
             <div className="header-actions">
               <ThemeToggle />
-              <a href="#" className="btn-login">Log in</a>
-              <a href="#" className="btn-signup">Sign up for free</a>
+              <Link href="/support" className="btn-login">Log in</Link>
+              <Link href="/support" className="btn-signup">Access &amp; Support</Link>
             </div>
           </header>
           <main className="main page">
             <ToastProvider />
             {children}
             <AdManager />
+            <ConsentBanner />
           </main>
           <footer className="footer">
             <div className="footer-grid">
@@ -102,19 +116,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   </ul>
                 </div>
               ))}
-              <div className="footer-col">
-                <h4 className="footer-col-title">FOLLOW</h4>
-                <ul>
-                  <li><a href="#" target="_blank" rel="noopener noreferrer">Discord</a></li>
-                  <li><a href="#" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-                  <li><a href="#" target="_blank" rel="noopener noreferrer">X / Twitter</a></li>
-                  <li><a href="#" target="_blank" rel="noopener noreferrer">YouTube</a></li>
-                </ul>
-              </div>
             </div>
             <div className="footer-bottom">
               <span>Chatai OpenSource © 2026</span>
               <span>Battle. Vote. Lead.</span>
+              <CookieSettingsLink />
             </div>
           </footer>
         </div>

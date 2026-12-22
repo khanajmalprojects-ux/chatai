@@ -61,6 +61,23 @@ export default function AboutPage() {
       </section>
 
       <section className="content-section">
+        <h2>AI for Business</h2>
+        <p>
+          Beyond the open-source arena, teams that want a working AI product can
+          get hands-on help getting one running on their own infrastructure. The
+          managed install gets you self-hosted, verified, and walked through — on
+          your server or VPS — and the ongoing priority support covers config
+          changes, model setup, bug triage, and advice when you need it.
+        </p>
+        <p>
+          Prefer to build rather than use off the shelf? Custom builds add a
+          model, an arena, a branded look, or your own providers on top of the
+          base. Details and pricing live on the{" "}
+          <Link className="text-link" href="/support">Support</Link> page.
+        </p>
+      </section>
+
+      <section className="content-section">
         <h2>License</h2>
         <p>
           chataiopensource is released under the <strong>MIT License</strong> — a
