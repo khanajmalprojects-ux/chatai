@@ -37,12 +37,14 @@ export default function ModelsPage() {
       </div>
 
       <div className="lm-lb-row">
+        <label htmlFor="models-search" className="sr-only">Search models</label>
         <input
           id="models-search"
           className="lm-lb-search"
           placeholder="Search models…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          aria-label="Search models"
         />
       </div>
 

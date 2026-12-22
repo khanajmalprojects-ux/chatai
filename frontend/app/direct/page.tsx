@@ -75,6 +75,7 @@ export default function DirectChatPage() {
           <select
             className="lm-model-select"
             value={modelId}
+            aria-label="Choose a model"
             onChange={(e) => {
               const v = Number(e.target.value);
               setModelId(v);

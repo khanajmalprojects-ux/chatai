@@ -57,12 +57,14 @@ export default function LeaderboardPage() {
       )}
 
       <div className="lm-lb-row">
+        <label htmlFor="lb-search" className="sr-only">Search models</label>
         <input
           id="lb-search"
           className="lm-lb-search"
           placeholder="Search models…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          aria-label="Search models"
         />
       </div>
 

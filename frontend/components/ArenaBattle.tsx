@@ -365,6 +365,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
               className="lm-vote-btn"
               onClick={() => submitVote(winner)}
               disabled={!!pendingVote}
+              aria-label={WINNER_LABEL[winner]}
             >
               {WINNER_LABEL[winner]}
             </button>
