@@ -244,6 +244,17 @@ if (!function_exists('api_key_record_call')) {
             );
             return;
         }
+        // A blank reset_day is the pre-column default: the raw counter may be
+        // from a day with no stamp, so stamping today makes the row explicit
+        // and gives the daily rollover (api_key_rollover_if_new_day /
+        // api_key_daily_reset) a day to compare against.
+        if ($day === '') {
+            db_exec(
+                'UPDATE api_keys SET spend_usd_today = spend_usd_today + ?, reset_day = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [round($costUsd, 6), $today, $row['id']]
+            );
+            return;
+        }
         db_exec(
             'UPDATE api_keys SET spend_usd_today = spend_usd_today + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
             [round($costUsd, 6), $row['id']]
@@ -268,20 +279,43 @@ if (!function_exists('api_key_quota')) {
     }
 }
 
-if (!function_exists('api_key_daily_reset')) {
+if (!function_exists('api_key_rollover_if_new_day')) {
     /**
-     * Reset today's spend for every server key. Called by the daily cron.
+     * Clear the spend counter on every row still stamped with a day that is
+     * not today, then stamp that row with today. Call this before recording
+     * or reading key spend so the UTC day boundary is observed even when the
+     * nightly cron (tools/api_key_reset.php) is late or missing: the stamp is
+     * the source of truth, the cron stays a hygiene job.
      *
-     * Day-aware: only rows whose reset_day is not today are cleared, so a
-     * second run on the same day does not wipe spend that has been recorded
-     * since the first one.
+     * Day-aware, like api_key_daily_reset(): only rows with reset_day <> today
+     * are touched, so a second call on the same day does not wipe spend that
+     * was recorded since the first.
      */
-    function api_key_daily_reset(): void
+    function api_key_rollover_if_new_day(): void
     {
         $today = cost_guard_day();
         db_exec(
             'UPDATE api_keys SET spend_usd_today = 0, reset_day = ? WHERE reset_day <> ?',
             [$today, $today]
+        );
+    }
+}
+
+if (!function_exists('api_key_daily_reset')) {
+    /**
+     * Reset today's spend for every server key. Called by the daily cron.
+     *
+     * Blind: it clears spend_usd_today on EVERY row - including the
+     * pre-column blank-day rows that api_key_rollover_if_new_day() leaves
+     * alone - and stamps every row with today, so the next cron run on the
+     * same day does not wipe spend recorded since this one.
+     */
+    function api_key_daily_reset(): void
+    {
+        $today = cost_guard_day();
+        db_exec(
+            'UPDATE api_keys SET spend_usd_today = 0, reset_day = ?',
+            [$today]
         );
     }
 }
