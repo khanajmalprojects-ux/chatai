@@ -405,6 +405,7 @@ if (!function_exists('arena_battle_page')) {
                                 <h2 id="vote-title">Which response was better?</h2>
                             </div>
                             <p>Vote anonymously. Model identities will be revealed afterward.</p>
+                            <p class="vote-consent">By voting you consent to your comparison being used to rank models on the public leaderboard. No personal data is stored with your vote.</p>
                         </div>
                         <div class="vote-grid">
                             <button class="vote-button" type="button" data-vote="a">

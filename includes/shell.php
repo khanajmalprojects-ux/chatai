@@ -289,6 +289,15 @@ if (!function_exists('arena_head')) {
     <meta name="twitter:description" content="<?= $escDescription ?>">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
+    <!-- Structured data: WebSite, Organization, FAQPage -->
+    <script nonce="<?= csp_nonce() ?>">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Chataiopensource.com",
+        "url": "https://www.chataiopensource.com"
+      }
+    </script>
     <script nonce="<?= csp_nonce() ?>">
         (() => {
             try {
@@ -584,7 +593,7 @@ if (!function_exists('arena_foot')) {
     $banner = '<dialog class="consent-dialog" id="consent-dialog" aria-labelledby="consent-title">'
         . '<div class="consent-shell">'
         . '<h2 id="consent-title">Your privacy</h2>'
-        . '<p>We use cookies and a third-party advertising net to keep the site free. '
+        . '<p>We use cookies and a third-party advertising network to keep the site free. '
         . 'You can accept, or decline and we will not load the ad scripts.</p>'
         . '<div class="consent-actions">'
         . '<button type="button" class="button button-primary" data-consent="accept">Accept</button>'

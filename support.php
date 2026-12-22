@@ -3,8 +3,9 @@
  * Support — donations and paid setup/support help.
  *
  * Everything here is environment-gated: the payment buttons only appear when
- * the matching Stripe Payment Link (or secondary funding link) is configured in
- * .env. With none set, the page is an honest description with no payment UI.
+ * the matching funding link (Razorpay, UPI, or a secondary funding link) is
+ * configured in .env. With none set, the page is an honest description with no
+ * payment UI.
  */
 require_once __DIR__ . '/includes/shell.php';
 require_once __DIR__ . '/includes/monetize.php';
@@ -48,6 +49,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                 <form id="auth-form" class="redeem-form">
                     <input type="email" name="email" placeholder="Email" autocomplete="email" required>
                     <input type="password" name="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
+                    <p class="form-consent">Your email is used only to sign you in and carry your access across devices. We do not sell or share it.</p>
                     <div class="auth-actions">
                         <button type="submit" name="auth-action" value="login" class="button button-primary">Sign in</button>
                         <button type="submit" name="auth-action" value="register" class="button">Create account</button>
@@ -159,6 +161,7 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                 <form id="razorpay-form" class="razorpay-form">
                     <input type="email" name="email" placeholder="Email for your access code" autocomplete="email" required>
                     <button type="submit" class="button button-primary" data-razorpay-btn data-amount="10000">Donate ₹100</button>
+                    <p class="form-consent">Your email is used only to deliver your access code. We do not sell or share it.</p>
                 </form>
                 <div id="razorpay-result" class="razorpay-result" hidden></div>
             </section>
