@@ -89,7 +89,7 @@ $pageDescription = $found && $share['voted']
     ? 'A shared chataiopensource.com battle: two anonymous models, the prompt, both answers, and who won.'
     : 'A shared chataiopensource.com battle.';
 
-?><?php arena_head($pageTitle, $pageDescription, 'page-battle', ['assets/response.js', 'assets/share.js'], 'battle-share'); ?>
+?><?php arena_head($pageTitle, $pageDescription, 'page-battle', ['assets/response.js', 'assets/share.js', 'assets/battle-share.js'], 'battle-share'); ?>
 <?php
 /*
  * A shared battle is one person's conversation. Keeping it out of search indexes
@@ -279,6 +279,9 @@ $pageDescription = $found && $share['voted']
                 <p>
                     <a class="button button-primary" href="index.php">Run your own battle</a>
                     <a class="button button-secondary" href="leaderboard.php">See the leaderboard</a>
+                    <?php if ($found && $share['voted'] && $promptText !== ''): ?>
+                        <button class="button button-secondary" type="button" id="fork-prompt-btn">Fork this prompt</button>
+                    <?php endif; ?>
                 </p>
                 <p class="text-muted">Read-only. Opening this page never casts a vote and never changes a rating.</p>
             </footer>

@@ -4691,6 +4691,15 @@ kbd {
     color: var(--accent-text);
 }
 
+.doc-footer .button + .button {
+    margin-left: 8px;
+}
+
+/* Fork prompt button on the share page */
+#fork-prompt-btn {
+    cursor: pointer;
+}
+
 /* ------------------------------------------------------------------ FAQ */
 
 .faq-list {
