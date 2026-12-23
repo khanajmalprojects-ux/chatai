@@ -428,6 +428,10 @@ if (!function_exists('arena_sidebar')) {
                         <svg aria-hidden="true"><use href="assets/icons.svg#icon-sliders"></use></svg>
                         <span>Image Edit</span>
                     </a>
+                    <a class="sidebar-link<?= $active === 'audio' ? ' is-active' : '' ?>" href="audio.php"<?= $active === 'audio' ? ' aria-current="page"' : '' ?>>
+                        <svg aria-hidden="true"><use href="assets/icons.svg#icon-music"></use></svg>
+                        <span>Audio</span>
+                    </a>
                     <a class="sidebar-link<?= $active === 'video' ? ' is-active' : '' ?>" href="video.php"<?= $active === 'video' ? ' aria-current="page"' : '' ?>>
                         <svg aria-hidden="true"><use href="assets/icons.svg#icon-clock"></use></svg>
                         <span>Video</span>

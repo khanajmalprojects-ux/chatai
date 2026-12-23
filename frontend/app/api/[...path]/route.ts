@@ -109,6 +109,10 @@ async function handler(req: NextRequest, ctx: Params): Promise<Response> {
     if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
     else if (realIp) headers.set("x-forwarded-for", realIp);
   }
+  // Forward the visitor's own provider key (BYOK) from localStorage so
+  // api/chat.php can use it instead of the operator's server key.
+  const byokKey = req.headers.get("x-api-key");
+  if (byokKey) headers.set("x-api-key", byokKey);
 
   const init: RequestInit = {
     method: req.method,

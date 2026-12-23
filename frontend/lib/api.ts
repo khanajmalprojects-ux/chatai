@@ -190,9 +190,16 @@ export async function chat(
   handlers: ChatStreamHandlers = {},
 ): Promise<ChatResult> {
   const streaming = payload.stream !== false && payload.mode !== "sidebyside";
+  const byokKey =
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("arena-byok-key")
+      : null;
   const res = await fetch("/api/chat.php", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(byokKey ? { "X-API-Key": byokKey } : {}),
+    },
     body: JSON.stringify({ ...payload, stream: streaming }),
     cache: "no-store",
     signal: handlers.signal,

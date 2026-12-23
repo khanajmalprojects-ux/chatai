@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, chat, reveal, vote } from "@/lib/api";
 import type { AppConfig, ChatResult, RevealResult } from "@/lib/types";
 import CopyButton from "@/components/CopyButton";
+import MarkdownRenderer from "@/components/MarkdownRenderer";
 
 type Status = "idle" | "loading" | "done" | "voted" | "revealed";
 
@@ -42,6 +43,7 @@ export default function BattlePage() {
   const [arena, setArena] = useState("text");
   const [prompt, setPrompt] = useState("");
   const [status, setStatus] = useState<Status>("idle");
+  const [battleActive, setBattleActive] = useState(false);
   const [battle, setBattle] = useState<ChatResult | null>(null);
   const [tokenA, setTokenA] = useState("");
   const [tokenB, setTokenB] = useState("");
@@ -62,6 +64,7 @@ export default function BattlePage() {
     setFiles([]);
     setError(null);
     setPrompt("");
+    setBattleActive(false);
   }, []);
 
   useEffect(() => {
@@ -159,6 +162,7 @@ export default function BattlePage() {
       }
       setError(null);
       setStatus("loading");
+      setBattleActive(true);
       setBattle(null);
       setRevealInfo(null);
       setPendingVote(null);
@@ -225,49 +229,53 @@ export default function BattlePage() {
 
   const busy = status === "loading";
   const showSuggest = status === "idle" && !battle && !prompt;
+  const heroVisible = !battleActive;
   const arenaTabs = ARENA_TABS.filter(
     (t) => !config?.arenas || config.arenas.some((a) => a.slug === t.slug)
   );
 
   return (
     <div className="lm-container">
-      {/* Hero */}
-      <div className="lm-hero">
-        <h1 className="lm-hero-title">Make anything happen</h1>
-        <p className="lm-hero-sub">
-          Explore the best AI models, build anything from a landing page to a game,
-          and vote for what you think is best.
-        </p>
-        <div className="lm-hero-cards">
-          <Link href="/webdev" className="lm-hero-card">
-            <span className="lm-hero-card-icon">🌐</span>
-            <span>Create a landing page</span>
-          </Link>
-          <Link href="/sandbox" className="lm-hero-card">
-            <span className="lm-hero-card-icon">🎮</span>
-            <span>Make a game</span>
-          </Link>
-          <Link href="/image" className="lm-hero-card">
-            <span className="lm-hero-card-icon">🎨</span>
-            <span>Build a 3D scene</span>
-          </Link>
+      {heroVisible && (
+        <div className="lm-hero">
+          <h1 className="lm-hero-title">Make anything happen</h1>
+          <p className="lm-hero-sub">
+            Explore the best AI models, build anything from a landing page to a game,
+            and vote for what you think is best.
+          </p>
+          <div className="lm-hero-cards">
+            <Link href="/webdev" className="lm-hero-card">
+              <span className="lm-hero-card-icon">🌐</span>
+              <span>Create a landing page</span>
+            </Link>
+            <Link href="/sandbox" className="lm-hero-card">
+              <span className="lm-hero-card-icon">🎮</span>
+              <span>Make a game</span>
+            </Link>
+            <Link href="/image" className="lm-hero-card">
+              <span className="lm-hero-card-icon">🎨</span>
+              <span>Build a 3D scene</span>
+            </Link>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Arena tab bar */}
-      <nav className="lm-arena-tabs" aria-label="Arena selection">
-        {arenaTabs.map((t) => (
-          <button
-            key={t.slug}
-            type="button"
-            className={`lm-arena-tab ${arena === t.slug ? "active" : ""}`}
-            onClick={() => setArena(t.slug)}
-            disabled={busy}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      {heroVisible && (
+        <nav className="lm-arena-tabs" aria-label="Arena selection">
+          {arenaTabs.map((t) => (
+            <button
+              key={t.slug}
+              type="button"
+              className={`lm-arena-tab ${arena === t.slug ? "active" : ""}`}
+              onClick={() => setArena(t.slug)}
+              disabled={busy}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {/* Composer */}
       <div className="lm-composer">
@@ -461,6 +469,7 @@ function BattleColumn({
             <span className="lm-muted">Awaiting response…</span>
           )
         )}
+        {content && !streaming && <MarkdownRenderer children={content} />}
       </div>
       {streaming && (
         <div className="lm-streaming">

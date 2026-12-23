@@ -1755,6 +1755,25 @@ if (!function_exists('llm_call_one')) {
      */
     function llm_call_one(array $model, string $prompt, ?string $system = null, array $history = [], array $style = [], array $images = [], bool $anonymous = false): array
     {
+        // P1.3: if this model is NOT actually a local mock but is missing a provider
+        // key, refuse the canned demo and return a clear error. We check the model
+        // type first: local mocks are the ONLY ones allowed to skip keys.
+        if (!llm_is_local($model)) {
+            $envVar = (string) ($model['api_key_env_var'] ?? '');
+            $key = $envVar !== '' ? (string) (env($envVar) ?? '') : '';
+            $isMock = (int) (env('CHATAIOPS_MOCK_API_KEY') ?? 0) !== 0;
+            // A mock (no key) is only OK if the model is actually marked local.
+            // If it has an api_key_env_var AND the key is empty AND it's not a
+            // local provider, return a clear error instead of falling through.
+            if (!$isMock && $envVar !== '' && $key === '') {
+                $provider = strtolower((string) ($model['provider'] ?? 'unknown'));
+                return llm_failure(
+                    "Provider '{$provider}' has no API key configured. "
+                    . "Add " . $envVar . " to your server .env file, or add one via Access & Support."
+                );
+            }
+        }
+
         if (llm_is_local($model)) {
             if ((($model['model_type'] ?? '') === 'image')) {
                 return llm_local_image_reply($model, $prompt);
