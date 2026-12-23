@@ -1,0 +1,385 @@
+openapi: 3.0.3
+info:
+  title: chataiopensource API
+  version: "1.0.0"
+  description: |
+    chataiopensource is an open-source LMArena-style model comparison app.
+    This OpenAPI document describes the JSON API surface under `/api/`.
+    Endpoints are PHP scripts; state-changing endpoints are gated by
+    `require_proxy()` (CHATAIOPS_PROXY_SECRET) and rate-limited per IP.
+servers:
+  - url: https://chataiopensource.com
+    description: Production PHP origin
+security: []
+tags:
+  - name: models
+    description: Model roster and per-model metadata.
+  - name: leaderboard
+    description: Elo + Bradley-Terry ratings with confidence intervals.
+  - name: chat
+    description: Streaming model chat (battle / direct / side-by-side modes).
+  - name: vote
+    description: Record a vote on a battle; updates Elo + Bradley-Terry.
+  - name: reveal
+    description: Reveal model identities after a vote.
+  - name: threads
+    description: Workspace threads CRUD + message append.
+  - name: sandbox
+    description: Coding sandbox sessions, files, and votes.
+  - name: auth
+    description: Email/password accounts (register/login/logout).
+  - name: funding
+    description: Razorpay donation/support rails.
+  - name: health
+    description: Uptime probe: DB readable + write-lock test + journal mode.
+  - name: config
+    description: Composer config (presets, categories, arenas, limits).
+  - name: analytics
+    description: First-party pageview beacon (consent-gated).
+  - name: rewards
+    description: Community rewards ledger.
+  - name: activity
+    description: Activity feed.
+  - name: agent
+    description: Agent loop endpoints.
+  - name: upload
+    description: Image uploads (content-addressed).
+  - name: feedback
+    description: Post-vote feedback reasons.
+  - name: redeem
+    description: Access-code redemption (free-chat gate / premium).
+
+paths:
+  /api/models.php:
+    get:
+      tags: [models]
+      summary: List models or get one model.
+      parameters:
+        - in: query
+          name: id
+          schema: { type: integer }
+          description: When present, returns one model with rank, category standings, and recent battles.
+      responses:
+        '200':
+          description: Model roster or single model payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        provider: { type: string }
+                        org: { type: string }
+                        license: { type: string }
+                        elo_rating: { type: number }
+                        wins: { type: integer }
+                        losses: { type: integer }
+                        ties: { type: integer }
+                        context_length: { type: integer }
+                        input_price_per_1M: { type: number }
+                        output_price_per_1M: { type: number }
+                        active: { type: boolean }
+
+  /api/leaderboard.php:
+    get:
+      tags: [leaderboard]
+      summary: Leaderboard ratings with bootstrap CI.
+      parameters:
+        - in: query
+          name: arena
+          schema: { type: string, default: text }
+        - in: query
+          name: category
+          schema: { type: string, default: overall }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: sort
+          schema: { type: string, enum: [elo, value], default: elo }
+        - in: query
+          name: license
+          schema: { type: string }
+        - in: query
+          name: max_price
+          schema: { type: number }
+        - in: query
+          name: min_context
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Leaderboard rows, stats, filters.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  models: { type: array }
+                  stats: { type: object }
+                  filters: { type: object }
+
+  /api/chat.php:
+    post:
+      tags: [chat]
+      summary: Stream a model response (mock or live).
+      security:
+        - proxyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt, mode]
+              properties:
+                prompt: { type: string }
+                mode: { type: string, enum: [battle, direct, sidebyside, max] }
+                model_id: { type: integer }
+                battle_id: { type: integer }
+                stream: { type: boolean }
+      responses:
+        '200':
+          description: SSE stream or JSON response.
+        '429':
+          description: Rate limited (20/min/IP).
+
+  /api/vote.php:
+    post:
+      tags: [vote]
+      summary: Record a vote on a battle.
+      security:
+        - proxyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [battle_id, winner]
+              properties:
+                battle_id: { type: integer }
+                winner: { type: string, enum: [a, b, tie, both_bad] }
+      responses:
+        '200':
+          description: Vote recorded; Elo deltas returned.
+        '409':
+          description: Already voted.
+        '429':
+          description: Rate limited (30/min/IP) or daily vote cap.
+
+  /api/reveal.php:
+    post:
+      tags: [reveal]
+      summary: Reveal model identities after a vote.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Model identities revealed.
+        '429':
+          description: Rate limited (60/min/IP).
+
+  /api/threads.php:
+    get:
+      tags: [threads]
+      summary: List workspace threads.
+    post:
+      tags: [threads]
+      summary: Create a thread or append a message.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Thread created or message appended.
+
+  /api/sandbox.php:
+    get:
+      tags: [sandbox]
+      summary: List sandbox sessions/files.
+    post:
+      tags: [sandbox]
+      summary: Create sandbox session / file / vote.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Sandbox resource created.
+
+  /api/auth.php:
+    post:
+      tags: [auth]
+      summary: Register / login / logout.
+      responses:
+        '200':
+          description: Auth action completed.
+        '429':
+          description: Rate limited (login 10/min, register 5/5min).
+
+  /api/create-order.php:
+    post:
+      tags: [funding]
+      summary: Create a Razorpay order.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Order created.
+
+  /api/verify-payment.php:
+    post:
+      tags: [funding]
+      summary: Verify a Razorpay payment.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Payment verified; supporter/access code created.
+
+  /api/donation_webhook.php:
+    post:
+      tags: [funding]
+      summary: Razorpay webhook (HMAC-SHA256 verified).
+      responses:
+        '200':
+          description: Webhook acknowledged.
+
+  /api/funding_stats.php:
+    get:
+      tags: [funding]
+      summary: Funding statistics.
+      responses:
+        '200':
+          description: Funding stats.
+
+  /api/supporter_delete.php:
+    delete:
+      tags: [funding]
+      summary: Delete a supporter record.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Supporter deleted.
+        '429':
+          description: Rate limited (30/min/IP).
+
+  /api/health.php:
+    get:
+      tags: [health]
+      summary: Uptime probe.
+      parameters:
+        - in: query
+          name: deep
+          schema: { type: boolean }
+          description: When 1, adds PRAGMA quick_check.
+      responses:
+        '200':
+          description: Database readable and write-lock acquirable.
+        '503':
+          description: Database unavailable or write-locked.
+
+  /api/config.php:
+    get:
+      tags: [config]
+      summary: Composer config (presets, categories, arenas, limits).
+      responses:
+        '200':
+          description: Config payload (ETag / 1h cached).
+
+  /api/analytics.php:
+    post:
+      tags: [analytics]
+      summary: First-party pageview beacon.
+      responses:
+        '200':
+          description: Beacon accepted.
+        '503':
+          description: Write failure.
+        '429':
+          description: Rate limited (120/min/IP).
+
+  /api/rewards.php:
+    get:
+      tags: [rewards]
+      summary: Community rewards ledger.
+      responses:
+        '200':
+          description: Rewards ledger.
+
+  /api/activity.php:
+    get:
+      tags: [activity]
+      summary: Activity feed.
+      responses:
+        '200':
+          description: Activity events.
+
+  /api/agent.php:
+    post:
+      tags: [agent]
+      summary: Run an autonomous agent loop.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Agent steps and final answer.
+
+  /api/agent_battle.php:
+    post:
+      tags: [agent]
+      summary: Agent battle endpoint.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Agent battle result.
+
+  /api/upload.php:
+    post:
+      tags: [upload]
+      summary: Upload an image (content-addressed).
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Upload stored as uploads/<sha256>.<ext>.
+        '429':
+          description: Rate limited (30/300s).
+
+  /api/feedback.php:
+    post:
+      tags: [feedback]
+      summary: Post-vote feedback reasons.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Feedback recorded.
+        '429':
+          description: Rate limited (30/min).
+
+  /api/redeem.php:
+    post:
+      tags: [redeem]
+      summary: Redeem an access code.
+      security:
+        - proxyAuth: []
+      responses:
+        '200':
+          description: Access code redeemed.
+
+components:
+  securitySchemes:
+    proxyAuth:
+      type: apiKey
+      in: header
+      name: X-Chatai-Proxy
+      description: Must match CHATAIOPS_PROXY_SECRET on the PHP backend.

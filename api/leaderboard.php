@@ -46,7 +46,7 @@ if (!function_exists('ci_bootstrap')) {
         // Sample count is env-configurable so a host can trade CI precision for
         // a faster first (uncached) compute. The cached board means this runs
         // once per data version, not per request.
-        $sampleCount = max(1, min(500, env_int('CHATAIOPS_CI_SAMPLES', 200)));
+        $sampleCount = max(1, min(500, env_int('CHATAIOPS_CI_SAMPLES', 100)));
         $samples = [];
         for ($r = 0; $r < $sampleCount; $r++) {
             $rating = 1000.0;

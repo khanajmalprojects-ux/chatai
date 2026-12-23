@@ -55,7 +55,7 @@ arena_sidebar('agent');
                         </div>
                     </section>
 
-                    <div class="agent-transcript" id="agent-transcript" aria-label="Conversation transcript"></div>
+                    <div class="agent-transcript" id="agent-transcript" aria-label="Conversation transcript" aria-live="polite" aria-atomic="false"></div>
 
                     <form class="agent-inputline" id="agent-form">
                         <span class="agent-caret" aria-hidden="true">❯</span>

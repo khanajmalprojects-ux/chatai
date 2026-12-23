@@ -5,7 +5,7 @@ const title = "Code Arena — Chatai OpenSource";
 
 export const metadata: Metadata = {
   title,
-  description: "Blind head-to-head battles with  models. Vote, reveal, and climb the leaderboard.",
+  description: "Blind head-to-head battles with AI models. Vote, reveal, and climb the leaderboard.",
   alternates: { canonical: "https://chataiopensource.com/code" },
   openGraph: {
     title,
