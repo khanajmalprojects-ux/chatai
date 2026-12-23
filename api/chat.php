@@ -348,6 +348,11 @@ if ($canStream) {
             if ($t !== '') { $sse('token', ['side' => $side, 'text' => $t]); }
         };
     };
+    // Emit granular status events so the client can show real-time indicators
+    // instead of a single generic "loading" state.
+    $sse('queued', ['battle_id' => $battleId, 'mode' => $mode, 'arena' => $arena]);
+    $sse('side_status', ['side' => 'a', 'status' => 'streaming']);
+    $sse('side_status', ['side' => 'b', 'status' => 'streaming']);
     $blockingSide = static function (array $model, string $side) use ($prompt, $system, $history, $llmStyle, $images, $anonymous, $emitSide): array {
         $r = llm_call_one($model, $prompt, $system, $history, $llmStyle, $images, $anonymous);
         $text = (string) ($r['text'] ?? '');
@@ -447,6 +452,7 @@ if ($turnIndex === 1 && $maySubstitute) {
             if ($alt !== null) {
                 $modelA = $alt;
                 $triedA[] = (int) $modelA['id'];
+                $sse('fallback_triggered', ['side' => 'a', 'from' => (int) $existingA, 'to' => (int) $modelA['id']]);
             }
         }
         if ($canRetryB) {
@@ -454,6 +460,7 @@ if ($turnIndex === 1 && $maySubstitute) {
             if ($alt !== null) {
                 $modelB = $alt;
                 $triedB[] = (int) $modelB['id'];
+                $sse('fallback_triggered', ['side' => 'b', 'from' => (int) $existingB, 'to' => (int) $modelB['id']]);
             }
         }
 

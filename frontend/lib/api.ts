@@ -57,6 +57,7 @@ export function fetchConfig(): Promise<AppConfig> {
 
 export interface ChatStreamHandlers {
   onToken?: (side: "a" | "b", text: string) => void;
+  onStatus?: (event: string, data: unknown) => void;
   signal?: AbortSignal;
 }
 
@@ -94,6 +95,14 @@ async function consumeSSE(
           final = parsed;
         }
       } catch { /* ignore */ }
+    } else {
+      // Granular status events: "queued", "side_status", "fallback_triggered"
+      try {
+        const parsed = JSON.parse(data);
+        handlers.onStatus?.(event, parsed);
+      } catch {
+        handlers.onStatus?.(event, data);
+      }
     }
   };
 

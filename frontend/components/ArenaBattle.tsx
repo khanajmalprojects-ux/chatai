@@ -7,7 +7,7 @@ import type { AppConfig, ChatResult, RevealResult } from "@/lib/types";
 import CopyButton from "@/components/CopyButton";
 import { showToast } from "@/components/Toast";
 
-type Status = "idle" | "loading" | "done" | "voted" | "revealed";
+type Status = "idle" | "loading" | "streaming" | "done" | "voted" | "revealed" | "error";
 
 const WINNER_LABEL: Record<string, string> = {
   a: "A is better",
@@ -38,6 +38,12 @@ export default function ArenaBattle({ slug }: { slug: string }) {
   const [temperature, setTemperature] = useState(0.7);
   const [stylePrompt, setStylePrompt] = useState("");
   const [styleOpen, setStyleOpen] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<{
+    a: "queued" | "streaming" | "done" | "fallback" | "error";
+    b: "queued" | "streaming" | "done" | "fallback" | "error";
+  }>({ a: "queued", b: "queued" });
+  const [fallbackMsg, setFallbackMsg] = useState<string | null>(null);
+  const [battleError, setBattleError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -112,6 +118,9 @@ export default function ArenaBattle({ slug }: { slug: string }) {
       setPendingVote(null);
       setTokenA("");
       setTokenB("");
+      setStreamStatus({ a: "queued", b: "queued" });
+      setFallbackMsg(null);
+      setBattleError(null);
       if (promptOverride) setPrompt(text);
       const controller = new AbortController();
       abortRef.current = controller;
@@ -131,12 +140,36 @@ export default function ArenaBattle({ slug }: { slug: string }) {
             onToken: (side, t) => {
               if (side === "a") setTokenA((prev) => prev + t);
               else setTokenB((prev) => prev + t);
+              setStreamStatus((prev) => ({ ...prev, [side]: "streaming" }));
+            },
+            onStatus: (event, data) => {
+              if (event === "queued") {
+                setStreamStatus({ a: "queued", b: "queued" });
+              } else if (event === "side_status") {
+                const d = data as { side: string; status: string };
+                if (d.side === "a" || d.side === "b") {
+                  setStreamStatus((prev) => ({
+                    ...prev,
+                    [d.side]: d.status === "streaming" ? "streaming" : "done",
+                  }));
+                }
+              } else if (event === "fallback_triggered") {
+                const d = data as { side: string; from: number; to: number };
+                setFallbackMsg(
+                  `Model ${d.side.toUpperCase()} timed out — switched to a fallback model.`,
+                );
+                setStreamStatus((prev) => ({
+                  ...prev,
+                  [d.side]: "fallback",
+                }));
+              }
             },
           },
         );
         setBattle(result);
         setTokenA(result.turn.response_a);
         setTokenB(result.turn.response_b);
+        setStreamStatus({ a: "done", b: "done" });
         if (result.degraded || !result.turn.response_a.trim() || !result.turn.response_b.trim()) {
           const msg = result.turn.error_a && result.turn.error_b
             ? "Both models failed to respond — voting is disabled for this turn."
@@ -146,6 +179,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
                 ? `Model B failed to respond (${result.turn.error_b}) — voting is disabled for this turn.`
                 : "One or both responses were incomplete — voting is disabled for this turn.";
           setError(msg);
+          setBattleError(msg);
         }
         setStatus("done");
       } catch (e) {
@@ -332,6 +366,29 @@ export default function ArenaBattle({ slug }: { slug: string }) {
 
       {error && <div className="lm-error" role="alert" aria-live="polite">{error}</div>}
 
+      {battleError && (
+        <div className="lm-error" role="alert" aria-live="polite">
+          {battleError}
+          <div className="lm-error-actions" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="lm-send"
+              onClick={() => startBattle()}
+              disabled={status === "loading"}
+            >
+              Retry battle
+            </button>
+            <button
+              type="button"
+              className="lm-next-btn"
+              onClick={() => nextBattle()}
+            >
+              New battle
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Battle grid */}
       {(busy || battle) && (
         <div className="lm-battle-grid">
@@ -343,6 +400,8 @@ export default function ArenaBattle({ slug }: { slug: string }) {
             showCopy={!busy}
             winner={revealInfo?.winner === "a"}
             revealed={revealInfo?.model_a}
+            streamStatus={streamStatus.a}
+            fallbackMsg={fallbackMsg}
           />
           <BattleColumn
             label="B"
@@ -352,6 +411,8 @@ export default function ArenaBattle({ slug }: { slug: string }) {
             showCopy={!busy}
             winner={revealInfo?.winner === "b"}
             revealed={revealInfo?.model_b}
+            streamStatus={streamStatus.b}
+            fallbackMsg={fallbackMsg}
           />
         </div>
       )}
@@ -415,6 +476,8 @@ function BattleColumn({
   showCopy,
   winner,
   revealed,
+  streamStatus,
+  fallbackMsg,
 }: {
   label: string;
   content: string;
@@ -423,7 +486,17 @@ function BattleColumn({
   showCopy: boolean;
   winner: boolean;
   revealed?: { name?: string; provider?: string } | null;
+  streamStatus: "queued" | "streaming" | "done" | "fallback" | "error";
+  fallbackMsg?: string | null;
 }) {
+  const statusLabel: Record<string, string> = {
+    queued: "Waiting for model…",
+    streaming: "Streaming…",
+    done: "",
+    fallback: "Fallback model active",
+    error: "Error",
+  };
+
   return (
     <div className={`lm-col ${winner ? "lm-col-winner" : ""}`}>
       <div className="lm-col-header">
@@ -442,7 +515,19 @@ function BattleColumn({
         )}
         {content || (
           streaming ? (
-            <div className="lm-skeleton" aria-hidden="true" />
+            <>
+              <div className="lm-skeleton" aria-hidden="true" />
+              <div className="lm-streaming-status">
+                {streamStatus === "fallback" && (
+                  <>
+                    <span className="lm-fallback-badge">⚠ Fallback model</span>
+                    {fallbackMsg && <span className="lm-muted">{fallbackMsg}</span>}
+                  </>
+                )}
+                {streamStatus === "queued" && <span className="lm-muted">Waiting for model…</span>}
+                {streamStatus === "streaming" && <span className="lm-muted">Streaming…</span>}
+              </div>
+            </>
           ) : (
             <span className="lm-muted">Awaiting response…</span>
           )
@@ -450,7 +535,7 @@ function BattleColumn({
       </div>
       {streaming && (
         <div className="lm-streaming">
-          streaming<span className="lm-caret" />
+          {statusLabel[streamStatus] ?? "streaming"}<span className="lm-caret" />
         </div>
       )}
     </div>
