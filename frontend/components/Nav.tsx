@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/models", label: "Models" },
   { href: "/direct", label: "Chat" },
   { href: "/compare", label: "Compare" },
+  { href: "/rewards", label: "Rewards" },
 ];
 
 const ARENAS = [
