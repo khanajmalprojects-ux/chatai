@@ -81,12 +81,32 @@ export default function BattlePage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      // ⌘K / Ctrl+K opens search history (works even while typing)
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const searchBtn = document.getElementById("open-history-search");
+        if (searchBtn) searchBtn.click();
+        return;
+      }
+      if (typing) return;
       if (e.key === "/") {
         e.preventDefault();
         document.getElementById("prompt")?.focus();
       } else if (e.key === "n" && status === "revealed") {
         nextBattle();
+      } else if (e.key === "1" && status === "done") {
+        const btns = document.querySelectorAll(".lm-vote-btn");
+        if (btns[0]) (btns[0] as HTMLButtonElement).click();
+      } else if (e.key === "2" && status === "done") {
+        const btns = document.querySelectorAll(".lm-vote-btn");
+        if (btns[1]) (btns[1] as HTMLButtonElement).click();
+      } else if (e.key === "3" && status === "done") {
+        const btns = document.querySelectorAll(".lm-vote-btn");
+        if (btns[2]) (btns[2] as HTMLButtonElement).click();
+      } else if (e.key === "4" && status === "done") {
+        const btns = document.querySelectorAll(".lm-vote-btn");
+        if (btns[3]) (btns[3] as HTMLButtonElement).click();
       }
     };
     window.addEventListener("keydown", onKey);
