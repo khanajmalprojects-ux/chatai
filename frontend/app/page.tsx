@@ -250,23 +250,24 @@ export default function BattlePage() {
     <div className="lm-container">
       {heroVisible && (
         <div className="lm-hero">
-          <h1 className="lm-hero-title">Make anything happen</h1>
+          <p className="lm-hero-eyebrow">Community model arena</p>
+          <h1 className="lm-hero-title">Which AI model gives the best answer?</h1>
           <p className="lm-hero-sub">
-            Explore the best AI models, build anything from a landing page to a game,
-            and vote for what you think is best.
+            Compare two anonymous responses, vote for the one you prefer, and help
+            the community build a more useful AI leaderboard.
           </p>
           <div className="lm-hero-cards">
-            <Link href="/webdev" className="lm-hero-card">
-              <span className="lm-hero-card-icon">🌐</span>
-              <span>Create a landing page</span>
+            <Link href="/leaderboard" className="lm-hero-card">
+              <span className="lm-hero-card-icon" aria-hidden="true">🏆</span>
+              <span>Explore the leaderboard</span>
             </Link>
-            <Link href="/sandbox" className="lm-hero-card">
-              <span className="lm-hero-card-icon">🎮</span>
-              <span>Make a game</span>
+            <Link href="/models" className="lm-hero-card">
+              <span className="lm-hero-card-icon" aria-hidden="true">◈</span>
+              <span>Browse models</span>
             </Link>
-            <Link href="/image" className="lm-hero-card">
-              <span className="lm-hero-card-icon">🎨</span>
-              <span>Build a 3D scene</span>
+            <Link href="/how-it-works" className="lm-hero-card">
+              <span className="lm-hero-card-icon" aria-hidden="true">ⓘ</span>
+              <span>How voting works</span>
             </Link>
           </div>
         </div>
@@ -280,6 +281,7 @@ export default function BattlePage() {
               key={t.slug}
               type="button"
               className={`lm-arena-tab ${arena === t.slug ? "active" : ""}`}
+              aria-pressed={arena === t.slug}
               onClick={() => setArena(t.slug)}
               disabled={busy}
             >
@@ -342,12 +344,18 @@ export default function BattlePage() {
             type="button"
             className="lm-send"
             onClick={() => startBattle()}
-            disabled={busy}
+            disabled={busy || !prompt.trim()}
+            aria-label={busy ? "Waiting for model responses" : "Send prompt"}
           >
             {busy ? "…" : "Send"}
           </button>
         </div>
       </div>
+      <p className="lm-composer-hint">
+        <span><kbd>Enter</kbd> to send</span>
+        <span><kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
+        <span className="lm-composer-hint-blind">Model names stay hidden until you vote</span>
+      </p>
 
       {/* Suggested prompts */}
       {showSuggest && (

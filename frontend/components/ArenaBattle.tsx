@@ -318,7 +318,8 @@ export default function ArenaBattle({ slug }: { slug: string }) {
             type="button"
             className="lm-send"
             onClick={() => startBattle()}
-            disabled={busy}
+              disabled={busy || !prompt.trim()}
+              aria-label={busy ? "Waiting for model responses" : "Send prompt"}
           >
             {busy ? "…" : "Send"}
           </button>
@@ -353,6 +354,11 @@ export default function ArenaBattle({ slug }: { slug: string }) {
           </div>
         )}
       </div>
+      <p className="lm-composer-hint">
+        <span><kbd>Enter</kbd> to send</span>
+        <span><kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
+        <span className="lm-composer-hint-blind">Vote before model names are revealed</span>
+      </p>
 
       {/* Suggestions */}
       {showSuggest && (
