@@ -116,6 +116,7 @@ arena_sidebar('compare');
                                 <h2 id="compare-vote-title">Which response do you prefer?</h2>
                             </div>
                             <p>Saved for research. It does not update Elo.</p>
+                            <p class="vote-consent">By voting you consent to your comparison being used to improve model rankings. No personal data is stored with your vote.</p>
                         </div>
                         <div class="vote-grid">
                             <button class="vote-button" type="button" data-vote="a">
