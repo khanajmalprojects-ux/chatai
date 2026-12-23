@@ -5370,3 +5370,102 @@ kbd {
 .attachment-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .attachment-list { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .attachment-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
+
+/* Code block card: header with language label + copy button, then preformatted body. */
+.code-block {
+    margin: 12px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    overflow: hidden;
+}
+.code-block-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle);
+}
+.code-lang {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--text-tertiary);
+}
+.code-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+.code-copy:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    color: var(--text);
+}
+.code-copy:active {
+    transform: scale(0.97);
+}
+.code-block pre {
+    margin: 0;
+    padding: 12px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: transparent;
+}
+
+/* GFM tables */
+.render-table, .code-block table, table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 0.875rem;
+}
+.render-table th, .render-table td {
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    text-align: left;
+}
+.render-table th {
+    background: var(--bg-subtle);
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.render-table tr:nth-child(even) {
+    background: var(--bg-subtle);
+}
+
+/* Web preview iframe */
+.web-preview {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.web-preview summary {
+    padding: 8px 12px;
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+    cursor: pointer;
+    list-style: none;
+}
+.web-preview-frame {
+    width: 100%;
+    height: 420px;
+    border: none;
+    display: block;
+}

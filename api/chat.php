@@ -404,7 +404,11 @@ if (!$streamingDone && ($mode === 'direct' || $mode === 'max')) {
     }
 }
 
-$max_retries = 5;
+// Battle-mode failover budget: at most 3 attempts per side. The old
+// $max_retries = 5 meant a provider that kept failing could burn 5 round-trips
+// before giving up, which is well over the 1.5s target for a 429/timeout
+// failover. 3 is enough to try a different provider and still fail fast.
+$max_retries = 3;
 $triedA = [(int) $modelA['id']];
 $triedB = [(int) $modelB['id']];
 
@@ -430,15 +434,13 @@ $triedB = [(int) $modelB['id']];
 $maySubstitute = ($mode === 'battle');
 
 if ($turnIndex === 1 && $maySubstitute) {
-    for ($i = 0; $i < $max_retries; $i++) {
+    for ($i = 0; $i < 3; $i++) {
         if ($resultA['ok'] && $resultB['ok']) break;
 
         // Only retry a failure that another model could plausibly survive. A 401
-        // means the key is wrong and a 400 means the prompt is the problem;
-        // cycling the whole pool five times over those just turns one honest
-        // error into five slow ones. The health store also has the failed model
-        // in cooldown by now, so pick_fallback_model() will not hand it straight
-        // back.
+        // means the key is wrong and a retry just burns the visitor's time; a 400
+        // means the prompt itself is the problem, and sending it to a different
+        // model will fail the same way. Those get reported, never retried.
         $canRetryA = !$resultA['ok']
             && health_is_retryable((int) ($resultA['status'] ?? 0), (string) ($resultA['error'] ?? ''));
         $canRetryB = !$resultB['ok']

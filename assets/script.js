@@ -199,6 +199,94 @@
     /* Safe markdown rendering --------------------------------------------- */
     const SAFE_PROTOCOL = /^(https?:|mailto:)/i;
     const BLOCK_START = /^(```|\s*```|#{1,6}\s|>\s?|([-*+]|\d+[.)])\s|\s*(---+|___+|\*\*\*+)\s*$)/;
+    const isDelimiterRow = (line) => /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+    const splitRow = (line) => {
+        const trimmed = line.trim().replace(/^\||\|$/g, '');
+        return trimmed.split('|').map((cell) => cell.trim());
+    };
+
+    // Render a fenced code block as a self-contained card: a header row with
+    // the language label and a copy button, plus the preformatted body.
+    const renderCodeBlock = (root, codeLines, lang) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'code-block';
+
+        const header = document.createElement('div');
+        header.className = 'code-block-header';
+
+        if (lang) {
+            const langEl = document.createElement('span');
+            langEl.className = 'code-lang';
+            langEl.textContent = lang;
+            header.appendChild(langEl);
+        }
+
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'code-copy';
+        copy.setAttribute('aria-label', 'Copy code');
+        copy.textContent = 'Copy';
+        const codeText = codeLines.join('\n');
+        copy.addEventListener('click', () => {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(codeText).then(
+                    () => {
+                        copy.textContent = 'Copied';
+                        window.setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+                    },
+                    () => { copy.textContent = 'Copy failed'; }
+                );
+            } else {
+                copy.textContent = 'Copy unavailable';
+            }
+        });
+        header.appendChild(copy);
+
+        const pre = document.createElement('pre');
+        const codeEl = document.createElement('code');
+        codeEl.textContent = codeText;
+        pre.appendChild(codeEl);
+
+        wrap.append(header, pre);
+        root.appendChild(wrap);
+    };
+
+    const renderTable = (root, lines, index) => {
+        const header = splitRow(lines[index]);
+        const alignments = splitRow(lines[index + 1]).map((cell) => {
+            if (/^:-+:$/.test(cell)) return 'center';
+            if (/^-+:$/.test(cell)) return 'right';
+            return 'left';
+        });
+        const table = document.createElement('table');
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        header.forEach((cell, position) => {
+            const th = document.createElement('th');
+            th.style.textAlign = alignments[position] || 'left';
+            appendInline(th, cell);
+            headRow.appendChild(th);
+        });
+        head.appendChild(headRow);
+        table.appendChild(head);
+
+        const body = document.createElement('tbody');
+        index += 2;
+        while (index < lines.length && lines[index].includes('|') && lines[index].trim() !== '') {
+            const row = document.createElement('tr');
+            splitRow(lines[index]).forEach((cell, position) => {
+                const td = document.createElement('td');
+                td.style.textAlign = alignments[position] || 'left';
+                appendInline(td, cell);
+                row.appendChild(td);
+            });
+            body.appendChild(row);
+            index += 1;
+        }
+        table.appendChild(body);
+        root.appendChild(table);
+        return index;
+    };
 
     const appendInline = (parent, raw) => {
         const pattern = /(`[^`]+`)|(\*\*[^*\n]+\*\*)|(__[^_\n]+__)|(\*[^*\n]+\*)|(_[^_\n]+_)|(\[[^\]]+\]\([^)\s]+\))/g;
@@ -271,11 +359,7 @@
                     index += 1;
                 }
                 index += 1;
-                const pre = document.createElement('pre');
-                const codeEl = document.createElement('code');
-                codeEl.textContent = code.join('\n');
-                pre.appendChild(codeEl);
-                root.appendChild(pre);
+                renderCodeBlock(root, code, fence[1] || '');
                 continue;
             }
 
@@ -302,6 +386,12 @@
                     index += 1;
                 }
                 root.appendChild(quote);
+                continue;
+            }
+
+            // GFM table: a row followed by a delimiter row.
+            if (line.includes('|') && index + 1 < lines.length && isDelimiterRow(lines[index + 1])) {
+                index = renderTable(root, lines, index);
                 continue;
             }
 
