@@ -193,6 +193,99 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
             </section>
         <?php endif; ?>
 
+        <section class="content-section">
+            <h2>Bring your own key (BYOK)</h2>
+            <p>Use your own OpenRouter, Groq, Gemini, or local Ollama endpoint. Your key stays in your browser's localStorage and is sent as an <code>X-API-Key</code> header on each request - it never touches the server database.</p>
+            <form id="byok-form" class="byok-form">
+                <label class="byok-label" for="byok-provider">Provider</label>
+                <select id="byok-provider" name="provider">
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="groq">Groq</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="ollama">Local Ollama</option>
+                    <option value="custom">Custom OpenAI-compatible</option>
+                </select>
+                <label class="byok-label" for="byok-key">API key</label>
+                <input type="password" id="byok-key" name="key" placeholder="sk-..." autocomplete="off" spellcheck="false">
+                <label class="byok-label" for="byok-endpoint">Endpoint (optional, for custom/Ollama)</label>
+                <input type="url" id="byok-endpoint" name="endpoint" placeholder="https://openrouter.ai/api/v1 or http://localhost:11434/v1" autocomplete="off">
+                <div class="byok-actions">
+                    <button type="submit" class="button button-primary">Save key</button>
+                    <button type="button" class="button" id="byok-clear">Clear key</button>
+                </div>
+                <p class="byok-msg" id="byok-msg" aria-live="polite"></p>
+            </form>
+            <p class="byok-status" id="byok-status" hidden>
+                <span class="byok-dot" aria-hidden="true"></span>
+                <span id="byok-status-text"></span>
+            </p>
+            <script nonce="<?= csp_nonce() ?>">
+                (function () {
+                    var form = document.getElementById('byok-form');
+                    var msg = document.getElementById('byok-msg');
+                    var status = document.getElementById('byok-status');
+                    var statusText = document.getElementById('byok-status-text');
+                    var provider = document.getElementById('byok-provider');
+                    var keyInput = document.getElementById('byok-key');
+                    var endpointInput = document.getElementById('byok-endpoint');
+                    var clearBtn = document.getElementById('byok-clear');
+                    if (!form) return;
+
+                    var KEY = 'arena-byok-key';
+                    var ENDPOINT = 'arena-byok-endpoint';
+                    var PROVIDER = 'arena-byok-provider';
+
+                    function read(key) {
+                        try { return localStorage.getItem(key) || ''; } catch (_) { return ''; }
+                    }
+                    function write(key, value) {
+                        try {
+                            if (value) localStorage.setItem(key, value);
+                            else localStorage.removeItem(key);
+                        } catch (_) {}
+                    }
+
+                    function updateStatus() {
+                        var k = read(KEY);
+                        if (k) {
+                            status.hidden = false;
+                            statusText.textContent = 'BYOK active - your key is stored locally and sent with each request.';
+                        } else {
+                            status.hidden = true;
+                        }
+                    }
+
+                    form.addEventListener('submit', function (e) {
+                        e.preventDefault();
+                        var k = (keyInput.value || '').trim();
+                        if (!k) { msg.textContent = 'Enter your API key.'; return; }
+                        write(KEY, k);
+                        write(ENDPOINT, (endpointInput.value || '').trim());
+                        write(PROVIDER, provider.value);
+                        msg.textContent = 'Key saved. It will be used on your next chat request.';
+                        updateStatus();
+                        keyInput.value = '';
+                    });
+
+                    clearBtn.addEventListener('click', function () {
+                        write(KEY, '');
+                        write(ENDPOINT, '');
+                        write(PROVIDER, '');
+                        keyInput.value = '';
+                        endpointInput.value = '';
+                        msg.textContent = 'Key cleared.';
+                        updateStatus();
+                    });
+
+                    // Restore saved values on load.
+                    provider.value = read(PROVIDER) || 'openrouter';
+                    keyInput.value = '';
+                    endpointInput.value = read(ENDPOINT);
+                    updateStatus();
+                })();
+            </script>
+        </section>
+
         <?php if (monetize_alt_urls() !== []): ?>
             <section class="content-section">
                 <h2>Other ways to chip in</h2>

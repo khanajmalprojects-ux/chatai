@@ -4700,6 +4700,61 @@ kbd {
     cursor: pointer;
 }
 
+/* BYOK form on the support page */
+.byok-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 480px;
+}
+.byok-label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.byok-form select,
+.byok-form input {
+    padding: 8px 10px;
+    font-size: 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+}
+.byok-form input:focus,
+.byok-form select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.byok-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+.byok-msg {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+    margin: 0;
+}
+.byok-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 8px 12px;
+    font-size: 0.8125rem;
+    color: var(--success);
+    background: var(--success-soft);
+    border-radius: 8px;
+}
+.byok-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    flex: 0 0 auto;
+}
+
 /* ------------------------------------------------------------------ FAQ */
 
 .faq-list {
