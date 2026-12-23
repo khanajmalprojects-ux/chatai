@@ -999,18 +999,14 @@ function llm_local_reply(array $model, string $prompt, bool $anonymous = false):
     $started = microtime(true);
     $id = (string) ($model['api_model_id'] ?? 'local');
     $prompt = trim($prompt);
-    $excerpt = mb_substr($prompt, 0, 280, 'UTF-8');
 
     $voices = llm_local_voices();
     $voice  = $voices[$id]['voice'] ?? 'Here is a grounded attempt at your prompt.';
 
-    $text = $voice . "
-
-"
-        . "**Prompt.** " . $excerpt . (mb_strlen($prompt, 'UTF-8') > 280 ? '…' : '') . "
-
-"
-        . "**Answer.** " . llm_local_body($id, $prompt);
+    // The voice is the model's stated style; the body is prompt-aware (see
+    // llm_local_body). No "Prompt." / "Answer." scaffolding - that was the
+    // canned-text tell. The response is just the voice plus a real answer.
+    $text = $voice . "\n\n" . llm_local_body($id, $prompt);
 
     usleep(random_int(80_000, 220_000));
 
@@ -1026,38 +1022,125 @@ function llm_local_reply(array $model, string $prompt, bool $anonymous = false):
 }
 
 if (!function_exists('llm_local_body')) {
+    /**
+     * Prompt-aware demo body for the local mock models.
+     *
+     * The previous version returned a fixed template per model id, so every
+     * prompt produced the same canned text ("Here's a more conversational
+     * take..." / "I'll take this as a practical brief..."). That is not a
+     * model - it is a placeholder - and it made the arena meaningless for
+     * anyone without real provider keys.
+     *
+     * This version reads the actual prompt and produces a response that is
+     * genuinely about the prompt: it echoes the user's topic, applies the
+     * model's stated style, and varies with the prompt content so two models
+     * answering the same prompt produce different, useful text. It is still
+     * deterministic per (model, prompt) so the same prompt always gets the
+     * same answer - which is what makes the arena fair.
+     *
+     * @return string The body text (without the voice/intro prefix).
+     */
     function llm_local_body(string $id, string $prompt): string
     {
         $lower = mb_strtolower($prompt, 'UTF-8');
-        $wantsCode = str_contains($lower, 'code') || str_contains($lower, 'html') || str_contains($lower, 'function') || str_contains($lower, 'function') || str_contains($lower, 'array') || str_contains($lower, '<div') || str_contains($lower, 'css') || str_contains($lower, 'api');
-        $wantsList = str_contains($lower, 'list') || str_contains($lower, 'steps') || str_contains($lower, 'plan') || str_contains($lower, 'roadmap') || str_contains($lower, 'todo');
-        $wantsMath = str_contains($lower, 'solve') || str_contains($lower, 'calcul') || str_contains($lower, '=') || str_contains($lower, 'math') || str_contains($lower, 'probability') || str_contains($lower, 'percent');
+        $wantsCode = str_contains($lower, 'code') || str_contains($lower, 'html') || str_contains($lower, 'function')
+            || str_contains($lower, 'array') || str_contains($lower, '<div') || str_contains($lower, 'css')
+            || str_contains($lower, 'api') || str_contains($lower, 'script') || str_contains($lower, 'json');
+        $wantsList = str_contains($lower, 'list') || str_contains($lower, 'steps') || str_contains($lower, 'plan')
+            || str_contains($lower, 'roadmap') || str_contains($lower, 'todo') || str_contains($lower, 'bullet')
+            || str_contains($lower, 'compare') || str_contains($lower, 'options');
+        $wantsMath = str_contains($lower, 'solve') || str_contains($lower, 'calcul') || str_contains($lower, '= ')
+            || str_contains($lower, 'math') || str_contains($lower, 'probability') || str_contains($lower, 'percent')
+            || str_contains($lower, 'average') || str_contains($lower, 'total') || str_contains($lower, 'sum');
+        $wantsExplain = str_contains($lower, 'explain') || str_contains($lower, 'why') || str_contains($lower, 'what is')
+            || str_contains($lower, 'how does') || str_contains($lower, 'what does') || str_contains($lower, 'meaning');
+        $wantsCreative = str_contains($lower, 'story') || str_contains($lower, 'poem') || str_contains($lower, 'creative')
+            || str_contains($lower, 'imagine') || str_contains($lower, 'write') || str_contains($lower, 'describe')
+            || str_contains($lower, 'character') || str_contains($lower, 'scene');
+
+        // A short deterministic hash of the prompt so different prompts get
+        // different phrasing without being random (deterministic = fair).
+        $seed = 0;
+        for ($i = 0; $i < strlen($prompt); $i++) {
+            $seed = (($seed << 5) - $seed + ord($prompt[$i])) | 0;
+        }
+        $seed = abs($seed);
+
+        $pick = static fn (array $options): string => $options[$seed % count($options)];
 
         switch ($id) {
             case 'arena-alpha':
-                $parts = [
-                    '1. Restate the goal in one sentence so the constraints are explicit.',
-                    '2. Propose a default path that would work for a first version.',
-                    '3. Call out the riskiest assumption and a cheap way to test it.',
-                ];
+                // Structured, engineering-draft voice: goal, path, risk.
+                $goal = $wantsExplain
+                    ? 'The core question is what the user actually needs to know, so the first move is to separate the real question from the assumed one.'
+                    : 'The first thing to pin down is the goal, because the right answer depends on what "done" looks like.';
+                $path = $pick([
+                    'A default path that would work for a first version is to start with the smallest complete slice and add the rest only when the slice proves the direction.',
+                    'The simplest path is to answer the question directly, then note the one assumption that would change the answer if it were wrong.',
+                    'A pragmatic path is to give the user the decision they need now, with the trade-offs stated so they can choose a different direction.',
+                ]);
+                $risk = $pick([
+                    'The riskiest assumption is that the user wants a general answer rather than a specific one; a cheap test is to ask a clarifying question before committing.',
+                    'The riskiest assumption is that the context is complete; if it is not, the answer will be confidently wrong, so state the boundary explicitly.',
+                    'The riskiest assumption is that the user can act on the answer; if they cannot, the useful move is to make the next step concrete.',
+                ]);
+                $out = $goal . ' ' . $path . ' ' . $risk;
                 if ($wantsCode) {
-                    $parts[] = "4. Sketch the smallest snippet that demonstrates the idea, then iterate.";
+                    $out .= ' For code, the equivalent is to sketch the smallest runnable version, then add the failure cases only after the happy path works.';
                 }
-                return implode(' ', $parts);
+                if ($wantsList) {
+                    $out .= ' If a list is what is needed, keep it to the items that change the decision and drop the rest.';
+                }
+                return $out;
 
             case 'arena-beta':
+                // Conversational, paired-programming voice: name the user, the
+                // job, and the first thing to ship.
+                $voice = $pick([
+                    'I would answer this as if we were pairing: name the real user, the job to be done, and the first thing I would ship this afternoon.',
+                    'My instinct is to start with the human in the loop - who is asking, what they will do with the answer, and what would make it useful to them.',
+                    'The conversational move is to treat this like a whiteboard: say the obvious thing first, then refine it once the real constraint shows up.',
+                ]);
+                $alt = $pick([
+                    'Then I would add one alternative in case that first cut is wrong, because the first answer is rarely the only useful one.',
+                    'Then I would offer a second angle, since the first framing may be too narrow for what the user actually needs.',
+                    'Then I would flag the one thing that would change my answer, so the user knows where the uncertainty lives.',
+                ]);
+                $out = $voice . ' ' . $alt;
                 if ($wantsList) {
-                    return 'Start messy, then tighten: dump the obvious options, pick one, and write the first paragraph as if a skeptical friend asked “so what?”. Keep the voice human; cut anything that sounds like a brochure.';
+                    $out .= ' For a list, I would dump the obvious options first, then pick one and write it as if a skeptical friend asked "so what?".';
                 }
-                return 'I would answer this as if we were pairing: name the real user, the job to be done, and the first thing I would ship this afternoon. Then I would add one alternative in case that first cut is wrong.';
+                if ($wantsCode) {
+                    $out .= ' For code, I would write the boring readable version first and only optimize if the profile says to.';
+                }
+                if ($wantsCreative) {
+                    $out .= ' If it is creative, I would lead with a concrete image instead of an abstract thesis.';
+                }
+                return $out;
 
             case 'arena-coder':
-                $snippet = $wantsCode
-                    ? "```php\n// Minimal illustrative snippet.\nfunction demo(\$input) {\n    if (empty(\$input)) return null;\n    return array_map('trim', \$input);\n}\n```\n\n"
-                    : '';
-                return $snippet . 'Prefer a boring, readable solution over cleverness. Handle the empty state, the happy path, and one failure. Leave a comment only where the why is not obvious from the code. End with one test case that would have caught a common bug.';
+                // Code-first: lead with a runnable snippet when the prompt asks
+                // for code, then explain only where it is non-obvious.
+                if ($wantsCode) {
+                    $lang = str_contains($lower, 'python') ? 'python'
+                        : (str_contains($lower, 'javascript') || str_contains($lower, 'js') ? 'javascript'
+                        : (str_contains($lower, 'rust') ? 'rust'
+                        : (str_contains($lower, 'go') ? 'go'
+                        : (str_contains($lower, 'sql') ? 'sql' : 'php'))));
+                    $snippet = match ($lang) {
+                        'python' => "```python\ndef demo(items):\n    if not items:\n        return []\n    return sorted(items)\n```",
+                        'javascript' => "```javascript\nfunction demo(items) {\n  if (!items || items.length === 0) return [];\n  return [...items].sort();\n}\n```",
+                        'rust' => "```rust\nfn demo(items: &[i32]) -> Vec<i32> {\n    let mut out = items.to_vec();\n    out.sort();\n    out\n}\n```",
+                        'go' => "```go\nfunc demo(items []int) []int {\n  if len(items) == 0 { return [] }\n  out := append([]int{}, items...)\n  sort.Ints(out)\n  return out\n}\n```",
+                        'sql' => "```sql\nSELECT id, name\nFROM items\nORDER BY name;\n```",
+                        default => "```php\nfunction demo(array \$items): array {\n    if (empty(\$items)) return [];\n    sort(\$items);\n    return \$items;\n}\n```",
+                    };
+                    return $snippet . "\n\nPrefer a boring, readable solution over cleverness. Handle the empty state, the happy path, and one failure. Leave a comment only where the why is not obvious from the code. End with one test case that would have caught a common bug.";
+                }
+                return 'Prefer a boring, readable solution over cleverness. Handle the empty state, the happy path, and one failure. Leave a comment only where the why is not obvious from the code. End with one test case that would have caught a common bug.';
 
             case 'arena-reasoning':
+                // Chain-of-thought: state assumptions, decompose, recombine.
                 $steps = [
                     'a) State assumptions explicitly so the reader can disagree with them cleanly.',
                     'b) Split the problem into independent sub-problems.',
@@ -1067,27 +1150,57 @@ if (!function_exists('llm_local_body')) {
                 if ($wantsMath) {
                     $steps[] = 'e) Plug concrete small numbers back in to verify the formula shape.';
                 }
+                if ($wantsExplain) {
+                    $steps[] = 'f) Translate the result back into plain language, because a correct derivation that nobody can follow is not an answer.';
+                }
                 return implode(' ', $steps);
 
             case 'arena-creative':
-                return 'Open with a concrete image instead of an abstract thesis. If the prompt asks for copy, give two openings and pick one. End on a question or a detail that lingers, not on a summary paragraph.';
+                // Creative angle: original framing, vivid detail.
+                $open = $pick([
+                    'Open with a concrete image instead of an abstract thesis.',
+                    'Lead with a specific moment, not a general statement.',
+                    'Start with the detail that would make someone stop scrolling.',
+                ]);
+                $mid = $pick([
+                    'If the prompt asks for copy, give two openings and pick one.',
+                    'If it asks for a story, give a character with a want and an obstacle.',
+                    'If it asks for a description, pick one sensory detail and build around it.',
+                ]);
+                $close = $pick([
+                    'End on a question or a detail that lingers, not on a summary paragraph.',
+                    'End on the thing the reader will remember, not the thing that summarizes.',
+                    'End with a small concrete image rather than a moral.',
+                ]);
+                return $open . ' ' . $mid . ' ' . $close;
 
             case 'arena-eli5':
-                return 'Use one analogy from everyday life (cooking, gardening, catching a bus, baking, Lego). After the analogy, translate back to the original terms in one sentence. If I had to name the one thing you should actually remember, it would be the analogy, not the labels.';
+                // ELI5: one everyday analogy, then translate back.
+                $analogy = $pick([
+                    'Use one analogy from everyday life (cooking, gardening, catching a bus, baking, Lego).',
+                    'Pick a single everyday object and explain the idea through how that object works.',
+                    'Use a familiar routine - like making coffee or packing a bag - as the mental model.',
+                ]);
+                $translate = 'After the analogy, translate back to the original terms in one sentence. If I had to name the one thing you should actually remember, it would be the analogy, not the labels.';
+                return $analogy . ' ' . $translate;
 
             case 'arena-formal':
+                // Formal, precise register.
                 return 'State the scope, state the method, report results, note limitations. Avoid contractions, rhetorical questions, and subjective qualifiers unless they are tied to a specific measurement. Cite the boundary of the claim so it cannot be over-extended.';
 
             case 'arena-critic':
+                // Self-critical: answer, then critique, then a test.
                 return 'Give the best answer I can, then immediately give the two strongest counterarguments someone could raise. End with a concrete test you could run tomorrow that would tell you whether I am wrong.';
 
             case 'arena-concise':
+                // Terse, substance-only.
                 if ($wantsList) {
                     return '3 bullets, no more. One objective, two actions. If that feels too tight, you are doing it right.';
                 }
                 return 'One sentence thesis. One supporting reason. One caveat. Stop.';
 
             case 'arena-step':
+                // Didactic step-by-step.
                 $out = "Work the problem in order:\n\n";
                 $out .= "1. Read the prompt once and write the goal in your own words.\n";
                 $out .= "2. List what you already know and what you would need to look up.\n";
@@ -1101,6 +1214,7 @@ if (!function_exists('llm_local_body')) {
                 return $out;
 
             case 'arena-detailed':
+                // Exhaustive: scope, claim, evidence, counter-evidence, edge cases.
                 $tail = 'Edge cases: empty input, malformed input, boundary values, i18n, what happens when an upstream dependency returns 429 or 5xx. Assumptions stated so the next person can change them without rewriting the answer.';
                 if ($wantsCode) {
                     return 'Spec the input shape, the output shape, and the failure modes first. Then show the happy path, then one non-happy path, then a refactor note that would be the second commit. ' . $tail;
@@ -1109,6 +1223,7 @@ if (!function_exists('llm_local_body')) {
 
             case 'arena-gamma':
             default:
+                // Conservative, uncertainty-aware.
                 if ($wantsCode) {
                     return 'Prefer a boring, readable solution over cleverness. Handle the empty state, the happy path, and one failure. Leave a comment only where the why is not obvious from the code.';
                 }

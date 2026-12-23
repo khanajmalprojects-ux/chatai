@@ -452,6 +452,30 @@
         box-shadow var(--dur-2) var(--ease-out);
 }
 
+/* lumen-apply.css loads last and redefines .button-primary/.send-button with a
+   solid var(--accent) background. Because background-image is a separate
+   property, the spectrum gradient above keeps rendering ON TOP of the solid
+   color — and the light yellow/orange zone of the 260% gradient lands on the
+   36px button, producing white-on-light-yellow (failed contrast).
+   Neutralize the image here so the layer order is honest: the last CSS layer
+   wins. This rule must stay in polish.css so it is pinned by tests. */
+.button-primary,
+.send-button {
+    background-image: none;
+}
+
+/* lumen-apply.css loads last and redefines .button-primary/.send-button with a
+   solid var(--accent) background. Because background-image is a separate
+   property, the spectrum gradient above keeps rendering ON TOP of the solid
+   color — and the light yellow/orange zone of the 260% gradient lands on the
+   36px button, producing white-on-light-yellow (failed contrast).
+   Neutralize the image here so the layer order is honest: the last CSS layer
+   wins. This rule must stay in polish.css so it is pinned by tests. */
+:root[data-theme="dark"] .button-primary,
+:root[data-theme="dark"] .send-button {
+    background-image: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
     .button-primary:not(:disabled):hover,
     .send-button:not(:disabled):hover {

@@ -274,6 +274,7 @@ label, th, .sidebar-section-label, .page-eyebrow,
     border-color: var(--border);
     color: var(--text-secondary);
     cursor: not-allowed;
+    background-image: none;
 }
 
 /* Secondary: white with a hairline edge */

@@ -557,7 +557,26 @@
         showToast,
         isTurnDegraded,
         degradedNotice,
-        onNewBattle: (fn) => listeners.newBattle.push(fn)
+        onNewBattle: (fn) => listeners.newBattle.push(fn),
+        // BYOK: the visitor's own provider key, stored in localStorage and
+        // sent as X-API-Key on every chat request. The server never writes it
+        // to the database - it is used for that one request only.
+        getByokKey: () => {
+            try { return localStorage.getItem('arena-byok-key') || ''; } catch (_) { return ''; }
+        },
+        setByokKey: (key) => {
+            try {
+                if (key) localStorage.setItem('arena-byok-key', key);
+                else localStorage.removeItem('arena-byok-key');
+            } catch (_) { /* ignore */ }
+        },
+        // Inject the BYOK header into a fetch init object. Call this before
+        // any fetch that should use the visitor's own key.
+        withByok: (init = {}) => {
+            const key = window.ArenaShell.getByokKey();
+            if (!key) return init;
+            return { ...init, headers: { ...(init.headers || {}), 'X-API-Key': key } };
+        }
     };
 
     initConsent();

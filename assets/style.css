@@ -1820,6 +1820,44 @@ svg {
     align-items: center;
     justify-content: center;
     padding: 62px 28px 36px;
+    transition: min-height 200ms ease, padding 200ms ease;
+}
+
+/* Hero collapse: when a battle is active the hero (eyebrow + h1 + lede) and
+   the suggestion cards fold away so the comparison cards sit above the fold.
+   The prompt composer stays visible so the user can keep sending. The
+   .is-collapsed class is toggled by assets/script.js. */
+.battle-landing.is-collapsed {
+    min-height: auto;
+    padding: 24px 28px 16px;
+    justify-content: flex-start;
+}
+
+.battle-landing.is-collapsed .hero-collapse {
+    display: none;
+}
+
+.battle-landing.is-collapsed .suggestions {
+    display: none;
+}
+
+.battle-landing.is-collapsed .landing-footnote {
+    display: none;
+}
+
+.battle-landing.is-collapsed .prompt-composer {
+    width: min(100%, 720px);
+}
+
+.battle-landing.is-collapsed .practice-toggle-row {
+    margin-top: 12px;
+}
+
+.hero-collapse {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: opacity 150ms ease, transform 150ms ease;
 }
 
 .eyebrow {

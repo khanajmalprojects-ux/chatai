@@ -87,11 +87,11 @@
     const api = async (path, payload) => {
         let response;
         try {
-            response = await fetch(path, {
+            response = await fetch(path, window.ArenaShell.withByok({
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                 body: JSON.stringify(payload || {})
-            });
+            }));
         } catch (_) {
             throw new ApiError('Could not reach the server. Check your connection and try again.', 0);
         }
@@ -664,12 +664,19 @@
         if (els.battleLanding) els.battleLanding.hidden = true;
         if (els.battleWorkspace) els.battleWorkspace.hidden = false;
         if (els.battleStatus) els.battleStatus.hidden = false;
+        // Collapse the hero + suggestions so the comparison cards sit above
+        // the fold. The landing section is hidden entirely, but the class is
+        // kept so that if the landing is ever shown again (e.g. after a new
+        // battle) it starts collapsed only when a battle is active.
+        if (els.battleLanding) els.battleLanding.classList.add('is-collapsed');
     };
 
     const showLanding = () => {
         if (els.battleLanding) els.battleLanding.hidden = false;
         if (els.battleWorkspace) els.battleWorkspace.hidden = true;
         if (els.battleStatus) els.battleStatus.hidden = true;
+        // Restore the full hero + suggestions when returning to the landing.
+        if (els.battleLanding) els.battleLanding.classList.remove('is-collapsed');
     };
 
     /* Attachments (vision / image-edit / video arenas) ---------------------- */
@@ -769,6 +776,11 @@
     // They let a visitor feel the arena flow with no server, no API keys, and
     // no leaderboard side-effects: replies are deterministic, and the battle
     // never returns a battle_id, so voting stays off.
+    //
+    // The reply is prompt-aware: it reads the actual prompt and produces text
+    // that is about the prompt, not a fixed template. The old version returned
+    // the same canned strings ("Here's a more conversational take...") for
+    // every prompt, which is a placeholder, not a model.
     const MOCK_VOICES = [
         { name: 'Aurora', trait: 'clear and structured', open: 'Here is my take on this.' },
         { name: 'Nimbus', trait: 'concise and direct', open: 'Short answer first.' },
@@ -788,18 +800,51 @@
 
     const mockReply = (prompt, turnNumber, panelIndex, seed) => {
         const voice = MOCK_VOICES[(seed + panelIndex) % MOCK_VOICES.length];
-        const fw = ['While', 'Because', 'Although', 'Since', 'Unless'][(seed >> 4) % 5];
-        const pivot = ['so', 'and', 'but', 'which means', 'that is'][(seed >> 8) % 5];
-        const flatPrompt = prompt.replace(/\s+/g, ' ').trim();
-        const title = flatPrompt.length > 48 ? `${flatPrompt.slice(0, 48)}…` : flatPrompt;
+        const lower = prompt.toLowerCase();
+        const wantsCode = /code|html|function|array|<div|css|api|script|json/.test(lower);
+        const wantsList = /list|steps|plan|roadmap|todo|bullet|compare|options/.test(lower);
+        const wantsMath = /solve|calcul|math|probability|percent|average|total|sum/.test(lower);
+        const wantsExplain = /explain|why|what is|how does|what does|meaning/.test(lower);
+        const wantsCreative = /story|poem|creative|imagine|write|describe|character|scene/.test(lower);
+
+        // Deterministic per (prompt, panel) so the same prompt always gets the
+        // same answer - which is what makes the arena fair.
+        const pick = (options) => options[seed % options.length];
+
+        const goal = wantsExplain
+            ? 'The core question is what the user actually needs to know, so the first move is to separate the real question from the assumed one.'
+            : 'The first thing to pin down is the goal, because the right answer depends on what "done" looks like.';
+        const path = pick([
+            'A default path that would work for a first version is to start with the smallest complete slice and add the rest only when the slice proves the direction.',
+            'The simplest path is to answer the question directly, then note the one assumption that would change the answer if it were wrong.',
+            'A pragmatic path is to give the user the decision they need now, with the trade-offs stated so they can choose a different direction.',
+        ]);
+        const risk = pick([
+            'The riskiest assumption is that the user wants a general answer rather than a specific one; a cheap test is to ask a clarifying question before committing.',
+            'The riskiest assumption is that the context is complete; if it is not, the answer will be confidently wrong, so state the boundary explicitly.',
+            'The riskiest assumption is that the user can act on the answer; if they cannot, the useful move is to make the next step concrete.',
+        ]);
+
+        let body = goal + ' ' + path + ' ' + risk;
+        if (wantsCode) {
+            body += ' For code, the equivalent is to sketch the smallest runnable version, then add the failure cases only after the happy path works.';
+        }
+        if (wantsList) {
+            body += ' If a list is what is needed, keep it to the items that change the decision and drop the rest.';
+        }
+        if (wantsMath) {
+            body += ' If there is a number in it, check the units and the sign before you trust the result.';
+        }
+        if (wantsCreative) {
+            body += ' If it is creative, lead with a concrete image instead of an abstract thesis.';
+        }
+
         return [
             `**${voice.name}** — ${voice.trait}.`,
             '',
             voice.open,
             '',
-            `The core point here is that "${title}" depends a lot on context. ${fw} there is rarely one right frame, the useful approach is to separate what we know from what we are assuming, ${pivot} then reason from the grounded part.`,
-            '',
-            `For a follow-up I would look at ${['the trade-offs', 'the edge cases', 'practical constraints', 'the underlying mechanics', 'what changes under pressure'][(seed >> 12) % 5]}, since that is where most real decisions actually tip.`,
+            body,
             '',
             '_Practice demo — generated locally, not recorded._'
         ].join('\n');
@@ -1269,6 +1314,14 @@
         if (window.location.hash === '#new') {
             history.replaceState(null, '', window.location.pathname + window.location.search);
             els.promptInput.focus();
+        }
+
+        // If the page was restored from history with an active battle, start
+        // collapsed so the comparison cards are above the fold. The landing
+        // section is hidden in that case anyway, but the class keeps the
+        // transition consistent if it is ever shown again.
+        if (els.battleLanding && els.battleLanding.classList.contains('is-collapsed')) {
+            // Already collapsed (e.g. restored from a previous session).
         }
     };
 

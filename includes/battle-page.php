@@ -246,9 +246,11 @@ if (!function_exists('arena_battle_page')) {
         ?>
             <main class="page-content battle-page" id="main-content" data-arena="<?= $e($slug) ?>">
                 <section class="battle-landing" id="battle-landing" aria-labelledby="landing-title">
-                    <div class="eyebrow"><span></span> Community-powered evaluation</div>
-                    <h1 id="landing-title"><?= $e($copy['title']) ?></h1>
-                    <p class="landing-copy"><?= $e($copy['lede']) ?></p>
+                    <div class="hero-collapse" id="hero-collapse">
+                        <div class="eyebrow"><span></span> Community-powered evaluation</div>
+                        <h1 id="landing-title"><?= $e($copy['title']) ?></h1>
+                        <p class="landing-copy"><?= $e($copy['lede']) ?></p>
+                    </div>
 
                     <form class="prompt-composer" id="prompt-form">
                         <div class="composer-topline">
@@ -322,7 +324,7 @@ if (!function_exists('arena_battle_page')) {
                     </div>
                     <div class="form-message" id="form-message" role="alert" hidden></div>
 
-                    <section class="suggestions" aria-labelledby="suggestions-title">
+                    <section class="suggestions" id="suggestions-section" aria-labelledby="suggestions-title">
                         <div class="suggestions-heading">
                             <h2 id="suggestions-title">Try something</h2>
                             <span>Curated prompts</span>
@@ -338,7 +340,7 @@ if (!function_exists('arena_battle_page')) {
                         </div>
                     </section>
 
-                    <div class="landing-footnote">
+                    <div class="landing-footnote" id="landing-footnote">
                         <svg aria-hidden="true"><use href="assets/icons.svg#icon-shield"></use></svg>
                         <p><strong>Your vote matters.</strong> <?= $e($copy['footnote']) ?></p>
                     </div>
