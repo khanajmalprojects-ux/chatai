@@ -1,0 +1,19 @@
+-- chataiopensource migration: 20261223_seed_api_keys.sql
+--
+-- Seeds the api_keys table with one row per provider key env var in .env,
+-- so the P1.2 quota / hash-verification machinery is live instead of inert.
+--
+-- The .sql half is empty (the runner needs a .sql file to discover the
+-- migration, but the actual seeding happens in the .php half). The .php
+-- half reads .env, computes the sha256 of each full key, and inserts one
+-- api_keys row per key with:
+--   * prefix = first 12 chars of the key, upper-cased
+--   * key_hash = sha256 of the full key
+--   * allowed_tools = '*'
+--   * quota_usd_per_day = 0 (unlimited)
+--   * reset_day = today's UTC day
+--
+-- Idempotency: keyed on prefix. A re-run is a no-op if the prefix already
+-- exists. A key that was rotated in .env after the first run is re-hashed.
+--
+-- Apply with: php migrate.php

@@ -1212,6 +1212,15 @@ if (!function_exists('llm_build_handle')) {
         if ($apiKey === '') {
             return 'No API key set for ' . $model['api_key_env_var'] . '. Add it to your .env file.';
         }
+        // P1.2: gate server keys by tool permission and daily quota. BYOK keys
+        // are allowed (the visitor pays for their own key) and never recorded
+        // against the operator's table.
+        if (function_exists('api_key_can_call')) {
+            $permit = api_key_can_call($apiKey, 'chat');
+            if (!$permit['allowed']) {
+                return 'Provider key not permitted for chat: ' . $permit['reason'] . '.';
+            }
+        }
         if (llm_budget_exceeded($model)) {
             return 'This model costs money and spending is disabled (CHATAIOPS_DAILY_BUDGET_USD=0) or the daily budget is exhausted.';
         }
@@ -1329,6 +1338,15 @@ if (!function_exists('llm_build_handle_stream')) {
         $apiKey = llm_api_key($model);
         if ($apiKey === '') {
             return 'No API key set for ' . $model['api_key_env_var'] . '. Add it to your .env file.';
+        }
+        // P1.2: gate server keys by tool permission and daily quota. BYOK keys
+        // are allowed (the visitor pays for their own key) and never recorded
+        // against the operator's table.
+        if (function_exists('api_key_can_call')) {
+            $permit = api_key_can_call($apiKey, 'chat');
+            if (!$permit['allowed']) {
+                return 'Provider key not permitted for chat: ' . $permit['reason'] . '.';
+            }
         }
         if (llm_budget_exceeded($model)) {
             return 'This model costs money and spending is disabled (CHATAIOPS_DAILY_BUDGET_USD=0) or the daily budget is exhausted.';
