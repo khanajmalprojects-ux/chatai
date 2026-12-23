@@ -33,6 +33,9 @@ export function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // Carry the normalized route into server metadata generation. This keeps
+  // canonical URLs route-specific without trusting a client-supplied header.
+  requestHeaders.set("x-canonical-path", request.nextUrl.pathname);
   requestHeaders.set("Content-Security-Policy", csp);
 
   const response = NextResponse.next({

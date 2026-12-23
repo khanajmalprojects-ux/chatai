@@ -104,7 +104,7 @@ if (!function_exists('migrate_sqlite_binary')) {
             $pathEnv = getenv('PATH');
             if (is_string($pathEnv) && $pathEnv !== '') {
                 foreach (explode(PATH_SEPARATOR, $pathEnv) as $dir) {
-                    $dir = trim($dir, " \t\"");
+                    $dir = trim($dir);
                     if ($dir === '') {
                         continue;
                     }
@@ -210,31 +210,13 @@ if (!function_exists('migrate_bootstrap_database')) {
         // fallback for hosts without pdo_sqlite.
         $drivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
         if (in_array('sqlite', $drivers, true)) {
-            $hadFile = is_file($file);
             try {
                 $pdo = new PDO('sqlite:' . $file, null, null, [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 ]);
-                // Wrap the whole schema load in a transaction so a mid-way
-                // failure leaves no partial database behind. A partial DB would
-                // block future runs because schema_migrations would exist but
-                // some tables would not.
-                $pdo->beginTransaction();
-                try {
-                    $pdo->exec((string) file_get_contents($schema));
-                    $pdo->commit();
-                } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    throw $e;
-                }
+                $pdo->exec((string) file_get_contents($schema));
                 $pdo = null;
             } catch (Throwable $e) {
-                $pdo = null;
-                if (!$hadFile && is_file($file)) {
-                    @unlink($file);
-                }
                 return ['ok' => false, 'output' => 'Initialising from schema.sql failed: ' . $e->getMessage(), 'created' => false];
             }
             return ['ok' => true, 'output' => 'Initialised ' . basename($file) . ' from schema.sql.', 'created' => true];
@@ -408,30 +390,21 @@ if (!function_exists('migrate_apply_operations')) {
 if (!function_exists('migrate_split_journal_mode')) {
     /**
      * Pull `PRAGMA journal_mode = X` statements out of a multi-statement SQL
-     * script.
+     * script so the caller can run them between transactions - the only place
+     * SQLite allows a journal-mode switch.
      *
-     * A migration script may be written either with explicit `;` terminators
-     * on every statement (typical for `.sql` files) or with `;` delimiters
-     * and no terminator on the last statement. Both must round-trip the same,
-     * so the split happens on statement boundaries that are already present
-     * in the script - it never appends a terminator of its own. The `CREATE
-     * TABLE` bodies in these migrations span multiple lines, which is also
-     * why the split cannot be line-based.
+     * A `PRAGMA journal_mode` inside a wrapped BEGIN/COMMIT block fails on PDO
+     * ("Safety level may not be changed inside a transaction" - journal_mode
+     * is a safety-level PRAGMA) and leaves the CLI path's transaction open
+     * forever. So it is split out and executed alone, after the main
+     * transaction commits.
      *
-     * The split is string- and comment-aware: a `;` inside a single- or
-     * double-quoted literal is not a statement boundary (a `VALUES ('a;b')`
-     * clause stays inside its INSERT), and neither is one inside a `--` line
-     * comment. The comment rule is what makes `20261222_wal_mode.sql` parse
-     * correctly: its `-- Set journal mode to WAL (fallback to DELETE if
-     * filesystem doesn't support it)` line contains an unbalanced apostrophe
-     * in the middle of the prose, which a string-only parser would mistake
-     * for the start of a literal that swallows the real `PRAGMA
-     * journal_mode = WAL;` statement three lines below.
+     * The split is string- and comment-aware: a `;` inside a quoted literal
+     * or a `--` line comment is not a statement boundary.
      *
      * @return array{0:string,1:list<string>} The remaining statements joined
      *     with `;` plus the list of journal modes the script requests, in
-     *     order. The caller runs the journal requests between transactions,
-     *     which is the only place SQLite allows a mode switch.
+     *     order.
      */
     function migrate_split_journal_mode(string $sql): array
     {
@@ -443,13 +416,9 @@ if (!function_exists('migrate_split_journal_mode')) {
         $inComment = false;
         for ($i = 0; $i < $len; $i++) {
             $ch = $sql[$i];
-            // A `--` line comment runs to the end of the line; its contents
-            // are not string literals, so an apostrophe in the prose is
-            // irrelevant to the parser. A comment that begins inside a
-            // string literal is not a comment - the literal is in effect
-            // until its closing quote, so the guard on $inSingle/$inDouble
-            // is what keeps the split string-aware rather than just
-            // comment-aware.
+            if ($inComment && $ch === "\n") {
+                $inComment = false;
+            }
             if (!$inSingle && !$inDouble && !$inComment
                 && $ch === '-' && $i + 1 < $len && $sql[$i + 1] === '-') {
                 $end = strpos($sql, "\n", $i);
@@ -459,17 +428,8 @@ if (!function_exists('migrate_split_journal_mode')) {
                 $inComment = true;
                 continue;
             }
-            if ($inComment && $ch === "\n") {
-                $inComment = false;
-            }
             if ($inSingle) {
                 $current .= $ch;
-                if ($ch === "'" && $i + 1 < $len && $sql[$i + 1] === "'") {
-                    // Escaped single quote: '' is a literal quote, not the end of the string.
-                    $current .= "'";
-                    $i++;
-                    continue;
-                }
                 if ($ch === "'") {
                     $inSingle = false;
                 }
@@ -477,11 +437,6 @@ if (!function_exists('migrate_split_journal_mode')) {
             }
             if ($inDouble) {
                 $current .= $ch;
-                if ($ch === '"' && $i + 1 < $len && $sql[$i + 1] === '"') {
-                    $current .= '"';
-                    $i++;
-                    continue;
-                }
                 if ($ch === '"') {
                     $inDouble = false;
                 }
@@ -508,56 +463,48 @@ if (!function_exists('migrate_split_journal_mode')) {
 
         $body = [];
         $journal = [];
-        $safety = [];
-        $connection = [];
         foreach ($statements as $stmt) {
             $stmt = trim($stmt);
             if ($stmt === '') {
                 continue;
             }
-            // The statement may begin with `--` comment lines (the split keeps
-            // them attached to the next SQL). Strip them so an anchored regex
-            // can see the PRAGMA, and so the comment does not prevent a
-            // journal-mode switch from being pulled out of the body.
-            $pragmas = [];
-            $stripped = false;
+            // Comments may sit before a statement; keep leading comment lines
+            // with the SQL that follows so the body stays valid SQLite.
+            $lines = explode("\n", $stmt);
+            $comments = [];
             $rest = [];
-            foreach (explode("\n", $stmt) as $line) {
-                $rtrimmed = rtrim($line);
-                if (trim($rtrimmed) === '' || str_starts_with(ltrim($rtrimmed), '--')) {
-                    $stripped = true;
+            foreach ($lines as $line) {
+                $line = rtrim($line);
+                if (trim($line) === '' || str_starts_with(ltrim($line), '--')) {
+                    if ($rest === []) {
+                        $comments[] = $line;
+                    }
                     continue;
                 }
-                if (preg_match('/^\s*PRAGMA\s+journal_mode\s*=\s*([A-Za-z]+)/i', $rtrimmed, $m) === 1) {
+                $rest[] = $line;
+            }
+
+            // Pull out any PRAGMA journal_mode lines from this chunk.
+            $pragmas = [];
+            $kept = [];
+            foreach ($rest as $line) {
+                if (preg_match('/^\s*PRAGMA\s+journal_mode\s*=\s*([A-Za-z]+)/i', $line, $m) === 1) {
                     $pragmas[] = strtoupper($m[1]);
-                    $stripped = true;
-                } elseif (preg_match('/^\s*PRAGMA\s+foreign_keys\s*=\s*(ON|OFF)/i', $rtrimmed, $m) === 1) {
-                    $safety[] = strtoupper($m[1]);
-                    $stripped = true;
-                } elseif (preg_match('/^\s*PRAGMA\s+(busy_timeout|synchronous)\s*=\s*(\S+)/i', $rtrimmed, $m) === 1) {
-                    // busy_timeout and synchronous are also connection-level
-                    // settings that are refused inside a transaction, for the
-                    // same reason as foreign_keys.
-                    $connection[] = strtoupper($m[1]) . ' = ' . strtoupper($m[2]);
-                    $stripped = true;
                 } else {
-                    $rest[] = $rtrimmed;
+                    $kept[] = $line;
                 }
             }
             foreach ($pragmas as $mode) {
                 $journal[] = $mode;
             }
-            if ($rest !== []) {
-                // If no lines were stripped, the statement is already complete and
-                // correctly terminated by the `;` the top-level split found - use
-                // it verbatim. Only when we actually removed comment/PRAGMA lines
-                // do we need to rejoin the survivors, with newlines (a `;` join
-                // would split a multi-line CREATE TABLE/INSERT into broken
-                // fragments that SQLite rejects with "near ";": syntax error").
-                $body[] = $stripped ? implode("\n", $rest) : $stmt;
+            if ($kept === []) {
+                // Chunk was only comments or only journal pragmas - drop it.
+                continue;
             }
+            $kept = array_merge($comments, $kept);
+            $body[] = implode("\n", $kept);
         }
-        return [implode(';' . "\n", $body), $journal, $safety, $connection];
+        return [implode(';' . "\n", $body), $journal];
     }
 }
 
@@ -579,44 +526,25 @@ if (!function_exists('migrate_exec_script')) {
      *              If a statement fails the COMMIT never runs, and the open
      *              transaction is rolled back when the CLI process exits.
      *
-     * One carve-out applies to both: `PRAGMA journal_mode` may not run inside a
-     * transaction. Switching modes has to happen between transactions - the new
-     * mode takes effect on the commit - so a migration that sets it inside BEGIN
-     * gets "cannot change into wal mode from within a transaction" and the whole
-     * runner stops there. Worse, on the CLI path the transaction is never closed,
-     * so the connection keeps writing to a rollback journal while every other
-     * code path in the app uses WAL, and the app itself is unaware of it: the
-     * journal file is a per-database property, not a per-connection one. The
-     * statements are therefore split out and run alone, after the main
-     * transaction commits, with each request skipped when the live journal
-     * already matches.
+     * One carve-out applies to both: `PRAGMA journal_mode` may not run inside
+     * a transaction. The new mode takes effect on the commit, so a migration
+     * that sets it inside BEGIN fails on PDO and, on the CLI path, leaves a
+     * rollback-journal transaction open on a database that other code paths
+     * have switched to WAL. The requests are split out and run alone, after
+     * the main transaction commits.
      *
      * @throws RuntimeException on any SQL error.
      */
     function migrate_exec_script(object $pdo, string $sql): void
     {
-        [$body, $journal, $safety, $connection] = migrate_split_journal_mode($sql);
-
-        // PRAGMA foreign_keys, busy_timeout and synchronous are all
-        // connection-level settings that SQLite refuses to change inside a
-        // transaction ("Safety level may not be changed inside a
-        // transaction"). Apply them before the main transaction starts, the
-        // way the journal-mode requests are applied after it commits.
-        foreach ($safety as $value) {
-            $current = strtoupper((string) ($pdo->query('PRAGMA foreign_keys')->fetchColumn() ?: ''));
-            if ($current === $value) {
-                continue;
-            }
-            $pdo->exec('PRAGMA foreign_keys = ' . $value);
-        }
-        foreach ($connection as $clause) {
-            $pdo->exec('PRAGMA ' . $clause);
-        }
+        [$body, $journal] = migrate_split_journal_mode($sql);
 
         if ($pdo instanceof CliSqlite) {
-            $result = migrate_sqlite_script(migrate_db_file(), $body, true);
-            if (!$result['ok']) {
-                throw new RuntimeException($result['output']);
+            if (trim($body) !== '') {
+                $result = migrate_sqlite_script(migrate_db_file(), $body, true);
+                if (!$result['ok']) {
+                    throw new RuntimeException($result['output']);
+                }
             }
             foreach ($journal as $mode) {
                 $result = migrate_sqlite_script(migrate_db_file(), 'PRAGMA journal_mode = ' . $mode);
@@ -624,35 +552,23 @@ if (!function_exists('migrate_exec_script')) {
                     throw new RuntimeException($result['output']);
                 }
             }
-            foreach ($connection as $clause) {
-                $result = migrate_sqlite_script(migrate_db_file(), 'PRAGMA ' . $clause);
-                if (!$result['ok']) {
-                    throw new RuntimeException($result['output']);
-                }
-            }
             return;
         }
 
-        $pdo->beginTransaction();
-        try {
-            $pdo->exec($body === '' ? 'SELECT 1' : $body);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        if (trim($body) !== '') {
+            $pdo->beginTransaction();
+            try {
+                $pdo->exec($body);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
             }
-            throw $e;
         }
-
         foreach ($journal as $mode) {
-            $effective = strtoupper((string) ($pdo->query('PRAGMA journal_mode')->fetchColumn() ?: ''));
-            if (in_array($effective, [strtoupper($mode)], true)) {
-                continue;
-            }
             $pdo->exec('PRAGMA journal_mode = ' . $mode);
-        }
-        foreach ($connection as $clause) {
-            $pdo->exec('PRAGMA ' . $clause);
         }
     }
 }

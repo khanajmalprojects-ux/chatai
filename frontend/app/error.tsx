@@ -10,8 +10,8 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
-  }, [error]);
+    console.error("Application route error", error.digest ?? "no-digest");
+  }, [error.digest]);
 
   return (
     <div
@@ -28,7 +28,7 @@ export default function Error({
       <div style={{ fontSize: 48, marginBottom: 16 }}>😵</div>
       <h1 style={{ fontSize: 24, marginBottom: 8 }}>Something went wrong</h1>
       <p className="muted" style={{ marginBottom: 24 }}>
-        {error.message || "An unexpected error occurred."}
+        An unexpected error occurred while loading this page. Try again, or contact support if it continues.
       </p>
       <button className="btn" onClick={() => reset()}>
         Try again

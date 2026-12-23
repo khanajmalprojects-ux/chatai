@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
@@ -25,38 +26,46 @@ const jetbrainsMono = JetBrains_Mono({
 // CSP nonces need request-time rendering (see proxy.ts).
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  metadataBase: new URL("https://chataiopensource.com"),
-  title: "Chatai OpenSource — AI Model Arena & Leaderboard",
-  description:
-    "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
-  openGraph: {
-    title: "Chatai OpenSource — AI Model Arena & Leaderboard",
-    description:
-      "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
-    url: "https://chataiopensource.com",
-    type: "website",
-    siteName: "Chatai OpenSource",
-    images: [
-      {
-        url: "/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Chatai OpenSource — AI Model Arena",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Chatai OpenSource — AI Model Arena & Leaderboard",
-    description:
-      "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
-    images: ["/og-image.png"],
-  },
-  alternates: {
-    canonical: "https://chataiopensource.com",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const requestHeaders = await headers();
+  const rawPath = requestHeaders.get("x-canonical-path") ?? "/";
+  const normalizedPath = rawPath.startsWith("/")
+    ? rawPath.replace(/\/+$/, "") || "/"
+    : "/";
+  const canonical = normalizedPath === "/"
+    ? "https://chataiopensource.com"
+    : `https://chataiopensource.com${normalizedPath}`;
+  const title = "Chatai OpenSource — AI Model Arena & Leaderboard";
+  const description = "Battle AI models side-by-side, vote, and climb the Elo leaderboard.";
+
+  return {
+    metadataBase: new URL("https://chataiopensource.com"),
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      url: canonical,
+      type: "website",
+      siteName: "Chatai OpenSource",
+      images: [
+        {
+          url: "/og-image.png",
+          width: 1200,
+          height: 630,
+          alt: "Chatai OpenSource — AI Model Arena",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ["/og-image.png"],
+    },
+    alternates: { canonical },
+  };
+}
 
 const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
   {

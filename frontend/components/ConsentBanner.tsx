@@ -32,11 +32,17 @@ export default function ConsentBanner() {
   const [consent, setConsentState] = useState<ConsentState>(null);
   const [ready, setReady] = useState(false);
   const [showManage, setShowManage] = useState(false);
+  const [allowAds, setAllowAds] = useState(false);
 
   useEffect(() => {
-    setConsentState(getConsent());
+    const saved = getConsent();
+    setConsentState(saved);
+    setAllowAds(saved === "accept");
     setReady(true);
-    const onOpen = () => setShowManage(true);
+    const onOpen = () => {
+      setAllowAds(getConsent() === "accept");
+      setShowManage(true);
+    };
     window.addEventListener("arena:open-consent", onOpen);
     return () => window.removeEventListener("arena:open-consent", onOpen);
   }, []);
@@ -44,16 +50,26 @@ export default function ConsentBanner() {
   const accept = useCallback(() => {
     setConsent("accept");
     setConsentState("accept");
+    setShowManage(false);
   }, []);
 
   const reject = useCallback(() => {
     setConsent("decline");
     setConsentState("decline");
+    setShowManage(false);
   }, []);
 
   const openManage = useCallback(() => {
+    setAllowAds(consent === "accept");
     setShowManage(true);
-  }, []);
+  }, [consent]);
+
+  const saveChoice = useCallback(() => {
+    const next = allowAds ? "accept" : "decline";
+    setConsent(next);
+    setConsentState(next);
+    setShowManage(false);
+  }, [allowAds]);
 
   if (!ready) return null;
   if (consent !== null && !showManage) return null;
@@ -62,13 +78,13 @@ export default function ConsentBanner() {
     return (
       <div className="consent-banner" role="dialog" aria-label="Advertising consent">
         <p className="consent-text">
-          This site uses ads to stay free. We also use a few analytics cookies to understand
-          how the arena is used. You can change this at any time.
+          Ads help support this project. Choose whether to allow advertising scripts on
+          reference pages. They stay off battle screens.
         </p>
         <div className="consent-actions">
-          <button className="btn btn-sm btn-grad" onClick={accept}>Accept all</button>
-          <button className="btn btn-sm btn-ghost" onClick={reject}>Reject all</button>
-          <button className="btn btn-sm btn-ghost" onClick={openManage}>Manage</button>
+          <button className="btn btn-sm btn-grad" onClick={accept}>Allow ads</button>
+          <button className="btn btn-sm btn-ghost" onClick={reject}>Reject ads</button>
+          <button className="btn btn-sm btn-ghost" onClick={openManage}>Settings</button>
         </div>
       </div>
     );
@@ -77,12 +93,20 @@ export default function ConsentBanner() {
   return (
     <div className="consent-banner consent-banner--manage" role="dialog" aria-label="Consent settings">
       <p className="consent-text">
-        Choose which categories you allow. &quot;Reject all&quot; disables ads and analytics.
-        &quot;Accept all&quot; enables both.
+        Choose whether advertising scripts can load on reference pages. Battle screens
+        never load advertising scripts.
       </p>
+      <label className="consent-option">
+        <input
+          type="checkbox"
+          checked={allowAds}
+          onChange={(event) => setAllowAds(event.target.checked)}
+        />
+        <span>Allow advertising scripts</span>
+      </label>
       <div className="consent-actions">
-        <button className="btn btn-sm btn-grad" onClick={accept}>Accept all</button>
-        <button className="btn btn-sm btn-ghost" onClick={reject}>Reject all</button>
+        <button className="btn btn-sm btn-grad" onClick={saveChoice}>Save choice</button>
+        <button className="btn btn-sm btn-ghost" onClick={reject}>Reject ads</button>
         <button
           className="btn btn-sm btn-ghost"
           onClick={() => {

@@ -7,10 +7,10 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Terms of Service — Chatai OpenSource",
     description: "Terms of use for Chatai OpenSource.",
-    url: "https://chataiopensource.com",
+    url: "https://chataiopensource.com/terms",
   },
   alternates: {
-    canonical: "https://chataiopensource.com",
+    canonical: "https://chataiopensource.com/terms",
   },
 };
 

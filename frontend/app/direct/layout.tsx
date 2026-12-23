@@ -7,10 +7,10 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Direct Chat — Chatai OpenSource",
     description: "Single-model named conversations without the arena battle format.",
-    url: "https://chataiopensource.com",
+    url: "https://chataiopensource.com/direct",
   },
   alternates: {
-    canonical: "https://chataiopensource.com",
+    canonical: "https://chataiopensource.com/direct",
   },
 };
 

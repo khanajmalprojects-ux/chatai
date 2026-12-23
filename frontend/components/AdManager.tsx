@@ -17,9 +17,6 @@ const REFERENCE_ROUTES = new Set([
   "/privacy",
   "/how-it-works",
   "/datasets",
-  "/support",
-  "/donate",
-  "/search",
 ]);
 
 function injectAdScripts(includeTag1: boolean) {

@@ -551,7 +551,7 @@ function BattleColumn({
               </div>
             </>
           ) : (
-            <MarkdownRenderer children={content} />
+            <MarkdownRenderer>{content}</MarkdownRenderer>
           )
         )}
       </div>

@@ -13,6 +13,7 @@ export default function NotFound() {
         padding: "40px 20px",
       }}
     >
+      <meta name="robots" content="noindex, nofollow" />
       <div style={{ fontSize: 48, marginBottom: 16 }}>🔍</div>
       <h1 style={{ fontSize: 24, marginBottom: 8 }}>Page not found</h1>
       <p className="muted" style={{ marginBottom: 24 }}>

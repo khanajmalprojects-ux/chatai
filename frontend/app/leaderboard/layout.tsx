@@ -7,10 +7,10 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Leaderboard — Chatai OpenSource",
     description: "Elo + Bradley-Terry global and per-arena rankings.",
-    url: "https://chataiopensource.com",
+    url: "https://chataiopensource.com/leaderboard",
   },
   alternates: {
-    canonical: "https://chataiopensource.com",
+    canonical: "https://chataiopensource.com/leaderboard",
   },
 };
 

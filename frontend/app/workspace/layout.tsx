@@ -7,10 +7,10 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Workspace — Chatai OpenSource",
     description: "Persistent multi-model chat threads with CRUD and titles.",
-    url: "https://chataiopensource.com",
+    url: "https://chataiopensource.com/workspace",
   },
   alternates: {
-    canonical: "https://chataiopensource.com",
+    canonical: "https://chataiopensource.com/workspace",
   },
 };
 

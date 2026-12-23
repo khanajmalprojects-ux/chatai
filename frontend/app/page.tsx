@@ -84,8 +84,12 @@ export default function BattlePage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
-      // ⌘K / Ctrl+K opens search history (works even while typing)
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         const searchBtn = document.getElementById("open-history-search");
@@ -130,7 +134,10 @@ export default function BattlePage() {
       }
       throw new ApiError(res.status, msg);
     }
-    const body = (await res.json()) as { media: { id: number }; media_all: { id: number }[] };
+    const body = (await res.json()) as {
+      media: { id: number };
+      media_all: { id: number }[];
+    };
     const ids = body.media_all?.map((m) => m.id) ?? [body.media?.id].filter(Number);
     return ids.map((id, i) => ({ id, name: list[i]?.name ?? "file" }));
   };
@@ -192,14 +199,19 @@ export default function BattlePage() {
         setBattle(result);
         setTokenA(result.turn.response_a);
         setTokenB(result.turn.response_b);
-        if (result.degraded || !result.turn.response_a.trim() || !result.turn.response_b.trim()) {
-          const msg = result.turn.error_a && result.turn.error_b
-            ? "Both models failed to respond — voting is disabled for this turn."
-            : result.turn.error_a
-              ? `Model A failed to respond (${result.turn.error_a}) — voting is disabled for this turn.`
-              : result.turn.error_b
-                ? `Model B failed to respond (${result.turn.error_b}) — voting is disabled for this turn.`
-                : "One or both responses were incomplete — voting is disabled for this turn.";
+        if (
+          result.degraded ||
+          !result.turn.response_a.trim() ||
+          !result.turn.response_b.trim()
+        ) {
+          const msg =
+            result.turn.error_a && result.turn.error_b
+              ? "Both models failed to respond — voting is disabled for this turn."
+              : result.turn.error_a
+                ? `Model A failed to respond (${result.turn.error_a}) — voting is disabled for this turn.`
+                : result.turn.error_b
+                  ? `Model B failed to respond (${result.turn.error_b}) — voting is disabled for this turn.`
+                  : "One or both responses were incomplete — voting is disabled for this turn.";
           setError(msg);
         }
         setStatus("done");
@@ -447,9 +459,7 @@ function BattleColumn({
   return (
     <div className={`lm-col ${winner ? "lm-col-winner" : ""}`}>
       <div className="lm-col-header">
-        <span className="lm-col-label">
-          {revealed?.name ?? label}
-        </span>
+        <span className="lm-col-label">{revealed?.name ?? label}</span>
         {winner && <span className="lm-winner-tag">Winner</span>}
         {showCopy && content && <CopyButton text={content} label={`${label} response`} />}
       </div>
@@ -462,14 +472,8 @@ function BattleColumn({
             ))}
           </div>
         )}
-        {content || (
-          streaming ? (
-            <div className="lm-skeleton" aria-hidden="true" />
-          ) : (
-            <span className="lm-muted">Awaiting response…</span>
-          )
-        )}
-        {content && !streaming && <MarkdownRenderer children={content} />}
+        {content && !streaming && <MarkdownRenderer>{content}</MarkdownRenderer>}
+        {streaming && <div className="lm-skeleton" aria-hidden="true" />}
       </div>
       {streaming && (
         <div className="lm-streaming">
