@@ -3878,6 +3878,68 @@ $t->check('broken includes/circuit_breaker.php stub is removed', !is_file($root 
 $llmSrc = (string) @file_get_contents($root . '/includes/llm.php');
 $t->notContains('includes/llm.php does not call undefined health_is_circuit_open()', 'health_is_circuit_open', $llmSrc);
 
+/* ------------------------------------------------------------------ *
+ * Vote integrity: per-IP daily cap and repeat-pair throttle.
+ * ------------------------------------------------------------------ */
+
+$t->group('vote integrity: daily cap and repeat-pair throttle');
+
+$ipHash = hash('sha256', '10.0.0.1' . env('CHATAIOPS_VOTE_SALT', 'chataiopensource-vote-salt-change-me'));
+$today = date('Y-m-d');
+$pairA = '1:2';
+$pairB = '3:4';
+
+// Seed two vote_integrity rows directly (no FK to models needed).
+db_exec('DELETE FROM vote_integrity');
+db_exec(
+    'INSERT INTO vote_integrity (ip_hash, vote_date, vote_count, last_pair, last_pair_ts)
+     VALUES (?, ?, 0, ?, 0)',
+    [$ipHash, $today, $pairA]
+);
+
+// 1. A fresh IP with no row is allowed.
+$fresh = hash('sha256', '10.0.0.2' . env('CHATAIOPS_VOTE_SALT', 'chataiopensource-vote-salt-change-me'));
+$r = vote_integrity_check($fresh, 1, 2);
+$t->check('a fresh IP is allowed to vote', $r['allowed'], $r['reason'] ?? '');
+$t->same('a fresh IP has cap-1 remaining', 49, $r['remaining']);
+
+// 2. A row with 0 votes is allowed.
+$r = vote_integrity_check($ipHash, 1, 2);
+$t->check('an uncapped IP is allowed to vote', $r['allowed'], $r['reason'] ?? '');
+
+// 3. Recording a vote increments the counter and sets the last pair.
+vote_integrity_record($ipHash, 1, 2);
+$row = db_row('SELECT vote_count, last_pair FROM vote_integrity WHERE ip_hash = ? AND vote_date = ?',
+    [$ipHash, $today]);
+$t->same('vote_integrity_record increments the counter', 1, (int) ($row['vote_count'] ?? 0));
+$t->same('vote_integrity_record sets the last pair', '1:2', (string) ($row['last_pair'] ?? ''));
+
+// 4. The same pair within the throttle window is refused.
+$r = vote_integrity_check($ipHash, 1, 2);
+$t->check('the repeat pair is throttled', !$r['allowed'], $r['reason'] ?? '');
+$t->same('the throttled reason is repeat-pair throttle', 'repeat-pair throttle', $r['reason']);
+
+// 5. A different pair is allowed even when the first pair is throttled.
+$r = vote_integrity_check($ipHash, 3, 4);
+$t->check('a different pair is allowed', $r['allowed'], $r['reason'] ?? '');
+
+// 6. The daily cap blocks further votes once reached.
+db_exec('UPDATE vote_integrity SET vote_count = 50 WHERE ip_hash = ? AND vote_date = ?',
+    [$ipHash, $today]);
+$r = vote_integrity_check($ipHash, 1, 2);
+$t->check('a capped IP is refused', !$r['allowed'], $r['reason'] ?? '');
+$t->same('the cap reason is daily vote cap reached', 'daily vote cap reached', $r['reason']);
+$t->same('a capped IP has 0 remaining', 0, $r['remaining']);
+
+// 7. A stale vote_date (yesterday) reports 0 spend and is allowed.
+$yesterday = gmdate('Y-m-d', strtotime('-1 day'));
+db_exec('UPDATE vote_integrity SET vote_date = ? WHERE ip_hash = ?', [$yesterday, $ipHash]);
+$r = vote_integrity_check($ipHash, 1, 2);
+$t->check('a stale day resets the counter', $r['allowed'], $r['reason'] ?? '');
+
+// Clean up.
+db_exec('DELETE FROM vote_integrity');
+
 $failed = count($t->failures);
 $total = $t->passed + $failed;
 echo "\n" . str_repeat('-', 62) . "\n";

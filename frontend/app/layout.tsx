@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { headers } from "next/headers";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import AdManager from "@/components/AdManager";
@@ -11,14 +11,14 @@ import ToastProvider from "@/components/Toast";
 import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
+const geist = Geist({
+  variable: "--font-geist",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
 });
@@ -110,7 +110,7 @@ const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] 
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="light" className={`${inter.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" data-theme="light" className={`${geist.variable} ${geistMono.variable}`}>
       <body>
         <div className="shell">
           <a href="#main-content" className="skip-link">Skip to content</a>

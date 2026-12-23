@@ -6,13 +6,13 @@ subagents, track status, commit verified work). Implementation is done by
 fresh implementer subagents; every security-relevant change gets a fresh
 reviewer with an itemized table before commit.
 
-Last verified: 2026-12-17 (HEAD `265d281`).
+Last verified: 2026-12-22 (HEAD `265d281`).
 
 ## Test baseline
 
 | Suite | Command | Result at HEAD `265d281` |
 | --- | --- | --- |
-| PHP regression | `php tests/run.php` | 870 assertions passed |
+| PHP regression | `php tests/run.php` | 1603 assertions passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
 | Provider fallback | `php tests/fallback.php` | 37 assertions passed (both with and without the CLI) |
 | Reasoning extraction | `php tests/probe_reasoning.php` | 10 extraction cases passed (both with and without the CLI) |
@@ -98,8 +98,9 @@ Last verified: 2026-12-17 (HEAD `265d281`).
 | #57 | alert-dedup test non-vacuous (reset spend between calls) | done (`473f899`) — reviewed PASS, non-vacuity proven |
 | #58 | `cost_guard` `cap_usd` docblock correction (Finding 4) | done (`473f899`) — reviewed PASS |
 | #59 | test harnesses build their DB via PDO, not the `sqlite3` CLI | done — committed `16f00c1` |
-| — | 1.2 api_keys: sha256 of FULL key, `hash_equals`, wire `api_key_record_call` + UTC daily reset, admin CLI issue/revoke | pending (design in `112129b`) |
-| — | 1.3 `tool_execute` fail-closed for external requests; BYOK `web_search` must not spend operator keys uncounted | pending (design in `112129b`) |
+| — | 1.2 api_keys: sha256 of FULL key, `hash_equals`, wire `api_key_record_call` + UTC daily reset | done (`includes/api_keys.php`); admin CLI issue/revoke still pending |
+| — | 1.3 `tool_execute` fail-closed for external requests; BYOK `web_search` must not spend operator keys uncounted | done (`includes/tools.php:517-554` three-way guard; `api_key_record_call` wired in `tool_execute` and `llm_log_usage`) |
+| — | 1.4 vote integrity: hashed voter id, per-IP daily cap, repeat-pair throttle | done (`includes/db.php:979-1033`, `api/vote.php:50-66`); tests added to `tests/run.php` |
 
 ### P1.2/P1.3 — code facts verified 2026-12-16 (for the implementer brief)
 

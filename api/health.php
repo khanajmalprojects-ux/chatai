@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/api_keys.php';
 
 handle_cors();
 require_method('GET');
@@ -65,6 +66,15 @@ try {
         if ($integrity !== 'ok') {
             $status = 'degraded';
         }
+    }
+
+    // --- API key hash coverage ---
+    // A non-zero count means some api_keys rows are still legacy prefix-only
+    // rows (no key_hash), so they authenticate on prefix alone until re-seeded.
+    $pending = api_key_hash_pending();
+    $checks['api_keys_hash_pending'] = (int) $pending;
+    if ($pending > 0) {
+        $status = 'degraded';
     }
 } catch (Throwable $e) {
     $status = 'down';
