@@ -463,6 +463,8 @@ if (!function_exists('migrate_split_journal_mode')) {
 
         $body = [];
         $journal = [];
+        $safety = [];
+        $connection = [];
         foreach ($statements as $stmt) {
             $stmt = trim($stmt);
             if ($stmt === '') {
@@ -484,12 +486,16 @@ if (!function_exists('migrate_split_journal_mode')) {
                 $rest[] = $line;
             }
 
-            // Pull out any PRAGMA journal_mode lines from this chunk.
+            // Pull out any PRAGMA lines from this chunk.
             $pragmas = [];
             $kept = [];
             foreach ($rest as $line) {
                 if (preg_match('/^\s*PRAGMA\s+journal_mode\s*=\s*([A-Za-z]+)/i', $line, $m) === 1) {
                     $pragmas[] = strtoupper($m[1]);
+                } elseif (preg_match('/^\s*PRAGMA\s+foreign_keys\s*=\s*(ON|OFF)/i', $line, $m) === 1) {
+                    $safety[] = strtoupper($m[1]);
+                } elseif (preg_match('/^\s*PRAGMA\s+(busy_timeout|synchronous)\s*=\s*(\S+)/i', $line, $m) === 1) {
+                    $connection[] = strtoupper($m[1]) . ' = ' . strtoupper($m[2]);
                 } else {
                     $kept[] = $line;
                 }
@@ -504,7 +510,7 @@ if (!function_exists('migrate_split_journal_mode')) {
             $kept = array_merge($comments, $kept);
             $body[] = implode("\n", $kept);
         }
-        return [implode(';' . "\n", $body), $journal];
+        return [implode(';' . "\n", $body), $journal, $safety, $connection];
     }
 }
 
@@ -537,7 +543,23 @@ if (!function_exists('migrate_exec_script')) {
      */
     function migrate_exec_script(object $pdo, string $sql): void
     {
-        [$body, $journal] = migrate_split_journal_mode($sql);
+        [$body, $journal, $safety, $connection] = migrate_split_journal_mode($sql);
+
+        // PRAGMA foreign_keys, busy_timeout and synchronous are all
+        // connection-level settings that SQLite refuses to change inside a
+        // transaction ("Safety level may not be changed inside a
+        // transaction"). Apply them before the main transaction starts, the
+        // way the journal-mode requests are applied after it commits.
+        foreach ($safety as $value) {
+            $current = strtoupper((string) ($pdo->query('PRAGMA foreign_keys')->fetchColumn() ?: ''));
+            if ($current === $value) {
+                continue;
+            }
+            $pdo->exec('PRAGMA foreign_keys = ' . $value);
+        }
+        foreach ($connection as $clause) {
+            $pdo->exec('PRAGMA ' . $clause);
+        }
 
         if ($pdo instanceof CliSqlite) {
             if (trim($body) !== '') {
@@ -548,6 +570,12 @@ if (!function_exists('migrate_exec_script')) {
             }
             foreach ($journal as $mode) {
                 $result = migrate_sqlite_script(migrate_db_file(), 'PRAGMA journal_mode = ' . $mode);
+                if (!$result['ok']) {
+                    throw new RuntimeException($result['output']);
+                }
+            }
+            foreach ($connection as $clause) {
+                $result = migrate_sqlite_script(migrate_db_file(), 'PRAGMA ' . $clause);
                 if (!$result['ok']) {
                     throw new RuntimeException($result['output']);
                 }
@@ -568,7 +596,14 @@ if (!function_exists('migrate_exec_script')) {
             }
         }
         foreach ($journal as $mode) {
+            $effective = strtoupper((string) ($pdo->query('PRAGMA journal_mode')->fetchColumn() ?: ''));
+            if (in_array($effective, [strtoupper($mode)], true)) {
+                continue;
+            }
             $pdo->exec('PRAGMA journal_mode = ' . $mode);
+        }
+        foreach ($connection as $clause) {
+            $pdo->exec('PRAGMA ' . $clause);
         }
     }
 }
