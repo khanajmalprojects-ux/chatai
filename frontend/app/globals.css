@@ -5124,10 +5124,35 @@ a {
     gap: 8px;
   }
 
+  .lm-hero {
+    margin-bottom: 22px;
+    padding: 20px 12px;
+  }
+
+  .lm-hero-eyebrow {
+    margin-bottom: 6px;
+    font-size: 11px;
+  }
+
+  .lm-hero-title {
+    font-size: 25px;
+  }
+
+  .lm-hero-sub {
+    margin-bottom: 14px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
   .lm-hero-card {
-    min-height: 58px;
-    padding: 8px;
-    font-size: 12px;
+    min-height: 50px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .lm-hero-card:last-child {
+    grid-column: 1 / -1;
+    justify-content: center;
   }
 }
 
@@ -5158,6 +5183,13 @@ a {
   text-transform: uppercase;
 }
 
+.lm-hero-card > span:not(.lm-hero-card-icon) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
 .lm-composer-hint {
   display: flex;
   flex-wrap: wrap;
@@ -5184,6 +5216,29 @@ a {
 .lm-composer-hint-blind {
   margin-left: auto;
   color: var(--accent-2);
+}
+
+.lm-category-tabs {
+  margin-top: 8px;
+}
+
+.lm-lb-scope {
+  margin: 12px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.lm-provisional {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 @media (max-width: 520px) {

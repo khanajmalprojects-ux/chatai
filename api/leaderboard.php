@@ -132,17 +132,14 @@ if (env('DEMO_MODELS', '0') !== '1') {
 
 require_once __DIR__ . '/../includes/cache.php';
 
-// The expensive part of this endpoint - the full completed-vote scan, the
-// per-model bootstrap confidence intervals, and (for category views) replaying
-// category Elo from scratch - depends only on (arena, category) and the current
-// data version. Cache the resulting board; the cheap q/license/price/context
-// filters are still applied per request below.
+// The expensive part of this endpoint - the full completed-vote scan, arena or
+// category Elo replay, and per-model bootstrap confidence intervals - depends
+// only on (arena, category) and the current data version. Cache the resulting
+// board; the cheap q/license/price/context filters are still applied per request.
 $versionKey = data_version() . '|' . models_fingerprint();
-// Bump this when board-building logic below changes (e.g. adding the
-// model_can_fight arena filter). data_version and models_fingerprint only
-// change on data edits, so a code edit alone would otherwise keep serving a
-// stale cached board forever.
-$codeRevision = 'v2';
+// Bump this when board-building logic below changes. Data fingerprints only
+// change on data edits, so a code edit alone must also invalidate cached rows.
+$codeRevision = 'v3';
 $coreKey = 'leaderboard:' . $arena . ':' . $category . ':' . $codeRevision . ':' . $versionKey;
 $cacheHit = false;
 $core = cache_get($coreKey);
@@ -180,33 +177,25 @@ $isRatedVote = static function (array $vote) use ($arena, $hasArenaCol): bool {
     if ($hasArenaCol && isset($vote['arena_slug']) && (string) $vote['arena_slug'] !== '' && (string) $vote['arena_slug'] !== $arena) {
         return false;
     }
-    return (int) $vote['model_a_id'] !== (int) $vote['model_b_id'];
+    $modelAId = (int) $vote['model_a_id'];
+    $modelBId = (int) $vote['model_b_id'];
+    if ($modelAId === $modelBId) {
+        return false;
+    }
+    $winnerId = $vote['winner_id'] === null ? null : (int) $vote['winner_id'];
+    return $winnerId === null || $winnerId === $modelAId || $winnerId === $modelBId;
 };
 $ratedVotes = array_values(array_filter($completedVotes, $isRatedVote));
 
-// A vote counts toward a model's "votes" column when it is rated AND the model
-// actually took part (mirrors the CI population exactly).
-$modelVotes = [];
-foreach ($ratedVotes as $vote) {
-    $modelVotes[(int) $vote['model_a_id']] = ($modelVotes[(int) $vote['model_a_id']] ?? 0) + 1;
-    $modelVotes[(int) $vote['model_b_id']] = ($modelVotes[(int) $vote['model_b_id']] ?? 0) + 1;
+// Rebuild the selected arena's ratings and counters from its own vote history.
+// Stored model counters aggregate across arenas, which can otherwise show an
+// Elo rating from one arena beside a vote count from another.
+$overallStandings = elo_replay_standings($ratedVotes);
+$overallRatingsById = [];
+foreach ($overallStandings as $modelId => $standing) {
+    $overallRatingsById[(int) $modelId] = (float) $standing['rating'];
 }
 
-// Current ratings by id, so the bootstrap can replay games against real
-// opponent strength. Overall uses the stored rating; category replays use
-// their own standings, set further down.
-// Compute ratings only for models with recorded votes.
-$ratingsById = [];
-foreach ($models as $model) {
-    $modelId = (int) $model['id'];
-    if (isset($modelVotes[$modelId]) && $modelVotes[$modelId] > 0) {
-        $ratingsById[$modelId] = (float) $model['elo_rating'];
-    }
-}
-
-$modelTotal = static function (array $model): int {
-    return (int) $model['wins'] + (int) $model['losses'] + (int) $model['ties'];
-};
 $winRate = static function (int $wins, int $total): float {
     return $total > 0 ? round(($wins / $total) * 100, 1) : 0.0;
 };
@@ -220,18 +209,20 @@ if ($category === 'overall') {
         // Exclude active=0 models from the ranked leaderboard
         static fn (array $model): bool => ((int) $model['active']) === 1
     ));
-    usort($rankedModels, static function (array $a, array $b): int {
-        $rating = (float) $b['elo_rating'] <=> (float) $a['elo_rating'];
-        return $rating !== 0 ? $rating : strcmp((string) $a['name'], (string) $b['name']);
-    });
 
     $rows = [];
     foreach ($rankedModels as $model) {
-        $total = $modelTotal($model);
         $id = (int) $model['id'];
-        $votes = $modelVotes[$id] ?? 0;
+        $standing = $overallStandings[$id] ?? [
+            'rating' => ELO_DEFAULT_RATING(),
+            'wins' => 0,
+            'losses' => 0,
+            'ties' => 0,
+            'battles' => 0,
+        ];
+        $votes = (int) $standing['battles'];
         $provisional = $votes < $minVotesForRank;
-        $ci = ci_bootstrap($ratedVotes, $id, $ratingsById);
+        $ci = ci_bootstrap($ratedVotes, $id, $overallRatingsById);
         $rows[] = [
             'id' => $id,
             'name' => model_display_name($model),
@@ -247,61 +238,32 @@ if ($category === 'overall') {
             'modalities' => (string) ($model['modalities'] ?? 'text'),
             'supports_vision' => ((int) ($model['supports_vision'] ?? 0)) === 1,
             'supports_search' => ((int) ($model['supports_search'] ?? 0)) === 1,
-            'rating' => round((float) $model['elo_rating'], 1),
+            'rating' => round((float) $standing['rating'], 1),
             'rating_ci_low' => $provisional ? null : ($ci['low'] ?? null),
             'rating_ci_high' => $provisional ? null : ($ci['high'] ?? null),
             'input_price_per_1M' => isset($model['input_price_per_1M']) && $model['input_price_per_1M'] !== null ? (float) $model['input_price_per_1M'] : null,
             'output_price_per_1M' => isset($model['output_price_per_1M']) && $model['output_price_per_1M'] !== null ? (float) $model['output_price_per_1M'] : null,
             'votes' => $votes,
-            'total_battles' => $total,
-            'win_rate' => $winRate((int) $model['wins'], $total),
+            'total_battles' => $votes,
+            'win_rate' => $winRate((int) $standing['wins'], $votes),
             'active' => (int) $model['active'],
             'provisional' => $provisional,
-            'rank' => $provisional ? null : null, // Will be set after sorting
+            'rank' => null,
         ];
     }
-        $decidedBattles = count($ratedVotes);
+    usort($rows, static function (array $a, array $b): int {
+        $rating = (float) $b['rating'] <=> (float) $a['rating'];
+        return $rating !== 0 ? $rating : strcmp((string) $a['name'], (string) $b['name']);
+    });
+    $decidedBattles = count($ratedVotes);
 } else {
-        $categoryVotes = array_values(array_filter(
-            $ratedVotes,
-            static fn (array $vote): bool => ((string) ($vote['category'] ?? 'overall')) === $category
-        ));
+    $categoryVotes = array_values(array_filter(
+        $ratedVotes,
+        static fn (array $vote): bool => ((string) ($vote['category'] ?? 'overall')) === $category
+    ));
 
-        // Category replay ratings, used as opponent strength inside the CI.
-        $categoryRatingsById = [];
-
-    $standings = [];
-    foreach ($categoryVotes as $vote) {
-        $a = (int) $vote['model_a_id'];
-        $b = (int) $vote['model_b_id'];
-        $winner = $vote['winner_id'] === null ? null : (int) $vote['winner_id'];
-        $outcome = $winner === null ? 'tie' : ($winner === $a ? 'a' : ($winner === $b ? 'b' : null));
-        if ($outcome === null) {
-            continue;
-        }
-
-        foreach ([$a, $b] as $id) {
-            $standings[$id] ??= ['rating' => 1000.0, 'wins' => 0, 'losses' => 0, 'ties' => 0, 'battles' => 0];
-        }
-
-        $expectedA = expected_score($standings[$a]['rating'], $standings[$b]['rating']);
-        $actualA = $outcome === 'a' ? 1.0 : ($outcome === 'b' ? 0.0 : 0.5);
-        $standings[$a]['rating'] = max(100.0, round($standings[$a]['rating'] + ELO_K_FACTOR() * ($actualA - $expectedA), 2));
-        $standings[$b]['rating'] = max(100.0, round($standings[$b]['rating'] + ELO_K_FACTOR() * ((1.0 - $actualA) - (1.0 - $expectedA)), 2));
-        $standings[$a]['battles']++;
-        $standings[$b]['battles']++;
-        if ($outcome === 'tie') {
-            $standings[$a]['ties']++;
-            $standings[$b]['ties']++;
-        } elseif ($outcome === 'a') {
-            $standings[$a]['wins']++;
-            $standings[$b]['losses']++;
-        } else {
-            $standings[$b]['wins']++;
-            $standings[$a]['losses']++;
-        }
-    }
-
+    $standings = elo_replay_standings($categoryVotes);
+    $categoryRatingsById = [];
     foreach ($standings as $id => $standing) {
         $categoryRatingsById[$id] = (float) $standing['rating'];
     }
@@ -309,39 +271,41 @@ if ($category === 'overall') {
     $modelsById = [];
     foreach ($models as $model) {
         $modelsById[(int) $model['id']] = $model;
-    }        $rows = [];
-        foreach ($standings as $id => $standing) {
-            if (!isset($modelsById[$id])) {
-                continue;
-            }
-            $model = $modelsById[$id];
-            $ci = ci_bootstrap($categoryVotes, $id, $categoryRatingsById);
-            $rows[] = [
-                'id' => $id,
-                'name' => model_display_name($model),
-                'is_codename' => ((int) ($model['is_codename'] ?? 0)) === 1,
-                'provider' => $model['provider'],
-                'org' => $model['org'] ?: $model['provider'],
-                'organization' => $model['org'] ?: $model['provider'],
-                'license' => $model['license'] ?: null,
-                'params' => $model['params'] ?: null,
-                'context_length' => $model['context_length'] !== null ? (int) $model['context_length'] : null,
-                'release_date' => $model['release_date'] ?: null,
-                'model_type' => (string) ($model['model_type'] ?? 'chat'),
-                'modalities' => (string) ($model['modalities'] ?? 'text'),
-                'supports_vision' => ((int) ($model['supports_vision'] ?? 0)) === 1,
-                'supports_search' => ((int) ($model['supports_search'] ?? 0)) === 1,
-                'rating' => round($standing['rating'], 1),
-                'rating_ci_low' => $ci['low'] ?? null,
-                'rating_ci_high' => $ci['high'] ?? null,
-                'input_price_per_1M' => isset($model['input_price_per_1M']) && $model['input_price_per_1M'] !== null ? (float) $model['input_price_per_1M'] : null,
-                'output_price_per_1M' => isset($model['output_price_per_1M']) && $model['output_price_per_1M'] !== null ? (float) $model['output_price_per_1M'] : null,
-                'votes' => $standing['battles'],
-                'total_battles' => $standing['battles'],
-                'win_rate' => $winRate($standing['wins'], $standing['battles']),
-                'active' => (int) $model['active'],
-            ];
+    }
+
+    $rows = [];
+    foreach ($standings as $id => $standing) {
+        if (!isset($modelsById[$id])) {
+            continue;
         }
+        $model = $modelsById[$id];
+        $ci = ci_bootstrap($categoryVotes, (int) $id, $categoryRatingsById);
+        $rows[] = [
+            'id' => (int) $id,
+            'name' => model_display_name($model),
+            'is_codename' => ((int) ($model['is_codename'] ?? 0)) === 1,
+            'provider' => $model['provider'],
+            'org' => $model['org'] ?: $model['provider'],
+            'organization' => $model['org'] ?: $model['provider'],
+            'license' => $model['license'] ?: null,
+            'params' => $model['params'] ?: null,
+            'context_length' => $model['context_length'] !== null ? (int) $model['context_length'] : null,
+            'release_date' => $model['release_date'] ?: null,
+            'model_type' => (string) ($model['model_type'] ?? 'chat'),
+            'modalities' => (string) ($model['modalities'] ?? 'text'),
+            'supports_vision' => ((int) ($model['supports_vision'] ?? 0)) === 1,
+            'supports_search' => ((int) ($model['supports_search'] ?? 0)) === 1,
+            'rating' => round($standing['rating'], 1),
+            'rating_ci_low' => $ci['low'] ?? null,
+            'rating_ci_high' => $ci['high'] ?? null,
+            'input_price_per_1M' => isset($model['input_price_per_1M']) && $model['input_price_per_1M'] !== null ? (float) $model['input_price_per_1M'] : null,
+            'output_price_per_1M' => isset($model['output_price_per_1M']) && $model['output_price_per_1M'] !== null ? (float) $model['output_price_per_1M'] : null,
+            'votes' => $standing['battles'],
+            'total_battles' => $standing['battles'],
+            'win_rate' => $winRate($standing['wins'], $standing['battles']),
+            'active' => (int) $model['active'],
+        ];
+    }
     usort($rows, static function (array $a, array $b): int {
         $rating = (float) $b['rating'] <=> (float) $a['rating'];
         return $rating !== 0 ? $rating : strcmp((string) $a['name'], (string) $b['name']);

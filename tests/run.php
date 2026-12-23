@@ -322,6 +322,21 @@ $t->same('K factor is 32', 32.0, ELO_K_FACTOR());
 $t->same('k_factor() agrees with ELO_K_FACTOR()', 32.0, k_factor(0));
 $t->same('k_factor() agrees even for many games', 32.0, k_factor(10000));
 
+$replayed = elo_replay_standings([
+    ['model_a_id' => 31, 'model_b_id' => 32, 'winner_id' => 31],
+    ['model_a_id' => 31, 'model_b_id' => 32, 'winner_id' => 32],
+    ['model_a_id' => 31, 'model_b_id' => 32, 'winner_id' => null],
+    ['model_a_id' => 31, 'model_b_id' => 31, 'winner_id' => 31],
+    ['model_a_id' => 31, 'model_b_id' => 32, 'winner_id' => 99],
+]);
+$t->same('arena replay ignores self-matches and unknown winners', 3, $replayed[31]['battles']);
+$t->same('arena replay counts wins, losses, and ties for model A', [1, 1, 1], [
+    $replayed[31]['wins'], $replayed[31]['losses'], $replayed[31]['ties'],
+]);
+$t->same('arena replay counts wins, losses, and ties for model B', [1, 1, 1], [
+    $replayed[32]['wins'], $replayed[32]['losses'], $replayed[32]['ties'],
+]);
+
 $modelX = ['id' => 1, 'elo_rating' => 1000.0, 'wins' => 10, 'losses' => 5, 'ties' => 0];
 $modelY = ['id' => 2, 'elo_rating' => 1000.0, 'wins' => 10, 'losses' => 5, 'ties' => 0];
 $res = apply_elo_vote($modelX, $modelY, 'a');

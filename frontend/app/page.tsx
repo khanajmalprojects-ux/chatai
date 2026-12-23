@@ -253,21 +253,21 @@ export default function BattlePage() {
           <p className="lm-hero-eyebrow">Community model arena</p>
           <h1 className="lm-hero-title">Which AI model gives the best answer?</h1>
           <p className="lm-hero-sub">
-            Compare two anonymous responses, vote for the one you prefer, and help
-            the community build a more useful AI leaderboard.
+            Compare anonymous responses. Vote for the better one. Your votes shape
+            the community leaderboard.
           </p>
           <div className="lm-hero-cards">
             <Link href="/leaderboard" className="lm-hero-card">
               <span className="lm-hero-card-icon" aria-hidden="true">🏆</span>
-              <span>Explore the leaderboard</span>
+              <span>Leaderboard</span>
             </Link>
             <Link href="/models" className="lm-hero-card">
               <span className="lm-hero-card-icon" aria-hidden="true">◈</span>
-              <span>Browse models</span>
+              <span>Models</span>
             </Link>
             <Link href="/how-it-works" className="lm-hero-card">
               <span className="lm-hero-card-icon" aria-hidden="true">ⓘ</span>
-              <span>How voting works</span>
+              <span>How it works</span>
             </Link>
           </div>
         </div>

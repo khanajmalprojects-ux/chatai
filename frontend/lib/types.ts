@@ -58,6 +58,8 @@ export interface LeaderboardRow extends ModelSummary {
   rating_ci_high?: number | null;
   votes: number;
   win_rate: number;
+  provisional?: boolean;
+  rank?: number | null;
 }
 
 export interface LeaderboardResponse {

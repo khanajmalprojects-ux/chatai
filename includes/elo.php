@@ -82,6 +82,77 @@ if (!function_exists('k_factor')) {
     }
 }
 
+if (!function_exists('elo_replay_standings')) {
+    /**
+     * Rebuild per-model Elo standings from one already-filtered vote set.
+     *
+     * @param array<int,array{model_a_id:int|string,model_b_id:int|string,winner_id:int|string|null}> $votes
+     * @return array<int,array{rating:float,wins:int,losses:int,ties:int,battles:int}>
+     */
+    function elo_replay_standings(array $votes): array
+    {
+        $standings = [];
+        foreach ($votes as $vote) {
+            if (!is_array($vote)) {
+                continue;
+            }
+
+            $modelAId = (int) ($vote['model_a_id'] ?? 0);
+            $modelBId = (int) ($vote['model_b_id'] ?? 0);
+            if ($modelAId <= 0 || $modelBId <= 0 || $modelAId === $modelBId) {
+                continue;
+            }
+
+            $winnerId = ($vote['winner_id'] ?? null) === null ? null : (int) $vote['winner_id'];
+            $outcome = $winnerId === null
+                ? 'tie'
+                : ($winnerId === $modelAId ? 'a' : ($winnerId === $modelBId ? 'b' : null));
+            if ($outcome === null) {
+                continue;
+            }
+
+            foreach ([$modelAId, $modelBId] as $modelId) {
+                $standings[$modelId] ??= [
+                    'rating' => ELO_DEFAULT_RATING(),
+                    'wins' => 0,
+                    'losses' => 0,
+                    'ties' => 0,
+                    'battles' => 0,
+                ];
+            }
+
+            $actualA = actual_score($outcome);
+            if ($actualA === null) {
+                continue;
+            }
+            $expectedA = expected_score($standings[$modelAId]['rating'], $standings[$modelBId]['rating']);
+            $standings[$modelAId]['rating'] = max(
+                100.0,
+                round(update_rating($standings[$modelAId]['rating'], $expectedA, $actualA), 2)
+            );
+            $standings[$modelBId]['rating'] = max(
+                100.0,
+                round(update_rating($standings[$modelBId]['rating'], 1.0 - $expectedA, 1.0 - $actualA), 2)
+            );
+            $standings[$modelAId]['battles']++;
+            $standings[$modelBId]['battles']++;
+
+            if ($outcome === 'tie') {
+                $standings[$modelAId]['ties']++;
+                $standings[$modelBId]['ties']++;
+            } elseif ($outcome === 'a') {
+                $standings[$modelAId]['wins']++;
+                $standings[$modelBId]['losses']++;
+            } else {
+                $standings[$modelBId]['wins']++;
+                $standings[$modelAId]['losses']++;
+            }
+        }
+
+        return $standings;
+    }
+}
+
 if (!function_exists('apply_elo_vote')) {
     /**
      * Compute both models' new ratings for a single vote.
