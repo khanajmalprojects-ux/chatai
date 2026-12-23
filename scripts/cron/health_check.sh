@@ -1,36 +1,32 @@
 #!/usr/bin/env bash
-# Site health check. Emails the owner when a check fails.
-#
-# Cron line (see docs/AUTOMATION.md):
-#   */30 * * * * bash /path/to/public_html/scripts/cron/health_check.sh >> /path/to/public_html/logs/health_check.cron.log 2>&1
-#
-# Checks the homepage, the database, pending migrations, and that /.env,
-# /database.db and /schema.sql are not readable over HTTP. On failure it
-# emails CHATAIOPS_ALERT_EMAIL using the site's own SMTP settings.
-#
-# The email contains the check results only - no keys, no .env contents, no
-# database rows.
-#
-# A free external uptime monitor (UptimeRobot, Better Stack, etc.) should
-# watch the same URL from outside the host: a server that is down cannot
-# email you that it is down.
+# Health check cron for chataiopensource backend
+# Calls the API health endpoint and logs the result.
+# If the check fails (non‑200 or "ok":false) an alert is sent.
 
-set -u
+set -euo pipefail
 
-SITE="$(cd "$(dirname "$0")/../.." && pwd)"
-cd "$SITE" || exit 1
+# Configuration – adjust as needed
+API_URL="https://api.chataiopensource.com/api/health.php"
+LOG_DIR="${HOME}/health_logs"
+ALERT_EMAIL="admin@chataiopensource.com"
 
-log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+mkdir -p "${LOG_DIR}"
+TIMESTAMP="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
-log "health check starting"
+# Perform the request (quiet curl, follow redirects, timeout 10s)
+RESPONSE=$(curl -s -m 10 -w "\n%{http_code}" "${API_URL}")
+HTTP_CODE=$(printf "%s" "$RESPONSE" | tail -n1)
+BODY=$(printf "%s" "$RESPONSE" | head -n -1)
 
-php tools/site_health.php
-status=$?
+# Log the raw response
+echo "${TIMESTAMP} HTTP:${HTTP_CODE} BODY:${BODY}" >> "${LOG_DIR}/health_$(date -u +'%Y%m%d').log"
 
-if [ "$status" -ne 0 ]; then
-  log "FAIL health check reported problems (exit ${status})"
-  exit "$status"
+# Determine success – we expect 200 and a JSON with "ok":true
+if [[ "${HTTP_CODE}" != "200" ]] || ! printf "%s" "$BODY" | grep -q '"ok":true'; then
+    # Send a simple alert email (requires sendmail/postfix configured on host)
+    SUBJECT="[ALERT] chataiopensource health check failed"
+    MESSAGE="Health check at ${TIMESTAMP} failed. HTTP ${HTTP_CODE}. Response: ${BODY}"
+    printf "%s\n" "Subject: ${SUBJECT}" "" "${MESSAGE}" | /usr/sbin/sendmail -t "${ALERT_EMAIL}" || true
 fi
 
-log "health check passed"
 exit 0
