@@ -6,6 +6,7 @@ import { arenaCopy } from "@/lib/arenas";
 import type { AppConfig, ChatResult, RevealResult } from "@/lib/types";
 import CopyButton from "@/components/CopyButton";
 import { showToast } from "@/components/Toast";
+import MarkdownRenderer from "@/components/MarkdownRenderer";
 
 type Status = "idle" | "loading" | "streaming" | "done" | "voted" | "revealed" | "error";
 
@@ -550,7 +551,7 @@ function BattleColumn({
               </div>
             </>
           ) : (
-            <span className="lm-muted">Awaiting response…</span>
+            <MarkdownRenderer children={content} />
           )
         )}
       </div>

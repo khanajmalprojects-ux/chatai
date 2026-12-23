@@ -21,6 +21,10 @@ const ARENAS = [
   { href: "/search", label: "Search" },
   { href: "/image", label: "Image" },
   { href: "/video", label: "Video" },
+  { href: "/audio", label: "Audio" },
+  { href: "/agents", label: "Agent" },
+  { href: "/document", label: "Document" },
+  { href: "/image-edit", label: "Image Edit" },
 ];
 
 export default function Nav() {
