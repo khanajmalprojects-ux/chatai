@@ -36,6 +36,25 @@ export const metadata: Metadata = {
       "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
     url: "https://chataiopensource.com",
     type: "website",
+    siteName: "Chatai OpenSource",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Chatai OpenSource — AI Model Arena",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Chatai OpenSource — AI Model Arena & Leaderboard",
+    description:
+      "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
+    images: ["/og-image.png"],
+  },
+  alternates: {
+    canonical: "https://chataiopensource.com",
   },
 };
 
@@ -103,6 +122,26 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <AdManager />
             <ConsentBanner />
           </main>
+
+          {/* JSON-LD structured data for SEO */}
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{
+              __html: JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "WebSite",
+                name: "Chatai OpenSource",
+                url: "https://chataiopensource.com",
+                description:
+                  "Battle AI models side-by-side, vote, and climb the Elo leaderboard.",
+                potentialAction: {
+                  "@type": "SearchAction",
+                  target: "https://chataiopensource.com/search?q={search_term_string}",
+                  "query-input": "required name=search_term_string",
+                },
+              }),
+            }}
+          />
           <footer className="footer">
             <div className="footer-grid">
               {FOOTER_COLUMNS.map((col) => (

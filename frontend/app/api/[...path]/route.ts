@@ -23,6 +23,7 @@ const ALLOW = new Set([
   "agent_battle.php",
   "analytics.php",
   "auth.php",
+  "battle.php",
   "chat.php",
   "config.php",
   "create-order.php",

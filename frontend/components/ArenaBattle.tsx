@@ -419,12 +419,14 @@ export default function ArenaBattle({ slug }: { slug: string }) {
 
       {/* Vote bar */}
       {status === "done" && battle && !battle.degraded && battle.turn.response_a.trim() !== "" && battle.turn.response_b.trim() !== "" && (
-        <div className="lm-vote-bar">
+        <div className="lm-vote-bar" role="radiogroup" aria-label="Vote for the better model">
           {(["a", "b", "tie", "both_bad"] as const).map((winner) => (
             <button
               key={winner}
               type="button"
               className="lm-vote-btn"
+              role="radio"
+              aria-checked={pendingVote === winner ? "true" : "false"}
               onClick={() => submitVote(winner)}
               disabled={!!pendingVote}
               aria-label={WINNER_LABEL[winner]}
@@ -432,7 +434,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
               {WINNER_LABEL[winner]}
             </button>
           ))}
-          {pendingVote && <span className="lm-vote-status">Recording…</span>}
+          {pendingVote && <span className="lm-vote-status" role="status" aria-live="polite">Recording…</span>}
         </div>
       )}
       {status === "done" && battle && (battle.degraded || !battle.turn.response_a.trim() || !battle.turn.response_b.trim()) && (
@@ -442,7 +444,7 @@ export default function ArenaBattle({ slug }: { slug: string }) {
       )}
 
       {/* Reveal */}
-      {status === "revealed" && revealInfo && (
+      {status === "revealed" && revealInfo && battle && (
         <div className="lm-reveal">
           <div className="lm-reveal-card">
             <span className="lm-reveal-label">Model A</span>
@@ -458,6 +460,25 @@ export default function ArenaBattle({ slug }: { slug: string }) {
           </div>
           <div className="lm-reveal-actions">
             <button className="lm-next-btn" onClick={nextBattle}>New battle</button>
+            <a
+              className="lm-next-btn"
+              href={`/battle?id=${battle.battle_id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Share
+            </a>
+            <button
+              className="lm-next-btn"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  navigator.clipboard.writeText(window.location.origin + `/battle?id=${battle.battle_id}`);
+                  showToast("Battle link copied", "success");
+                }
+              }}
+            >
+              Copy link
+            </button>
             <span className="lm-hint">Press <kbd>n</kbd> for next battle</span>
           </div>
         </div>
@@ -504,7 +525,7 @@ function BattleColumn({
         {winner && <span className="lm-winner-tag">Winner</span>}
         {showCopy && content && <CopyButton text={content} label={`${label} response`} />}
       </div>
-      <div className="lm-col-body" aria-live="polite" aria-atomic="false">
+      <div className="lm-col-body" aria-live="polite" aria-atomic="false" aria-label={`Model ${label} response`}>
         {images && images.length > 0 && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
             {images.map((u) => (
