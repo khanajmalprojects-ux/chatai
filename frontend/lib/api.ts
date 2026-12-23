@@ -32,25 +32,82 @@ async function parseError(res: Response): Promise<string> {
   return message;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, await parseError(res));
+/* ---------------- SWR cache (GET endpoints only) ---------------- */
+
+interface CacheEntry<T> {
+  data: T;
+  fetchedAt: number;
+  ttlMs: number;
+}
+
+const cache = new Map<string, CacheEntry<unknown>>();
+
+function cacheGet<T>(key: string): T | null {
+  const entry = cache.get(key) as CacheEntry<T> | undefined;
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt > entry.ttlMs) {
+    cache.delete(key);
+    return null;
   }
-  return (await res.json()) as T;
+  return entry.data;
+}
+
+function cacheSet<T>(key: string, data: T, ttlMs: number): void {
+  cache.set(key, { data, fetchedAt: Date.now(), ttlMs });
+}
+
+function cacheInvalidate(key: string): void {
+  cache.delete(key);
+}
+
+/* ---------------- Fetch with retry ---------------- */
+
+async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  { retries = 1, ttlMs }: { retries?: number; ttlMs?: number } = {},
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(path, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(init?.headers ?? {}),
+        },
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        throw new ApiError(res.status, await parseError(res));
+      }
+      const data = (await res.json()) as T;
+      // Cache only the successful fetch result, not the retry bookkeeping.
+      if (ttlMs !== undefined && init?.method !== "POST") {
+        cacheSet(path, data, ttlMs);
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
+      // Don't retry client errors (4xx) — they won't succeed on retry.
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        throw err;
+      }
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
 }
 
 /* ---------------- Config ---------------- */
 
 export function fetchConfig(): Promise<AppConfig> {
-  return apiFetch<AppConfig>("/api/config.php");
+  const key = "/api/config.php";
+  const cached = cacheGet<AppConfig>(key);
+  if (cached) return Promise.resolve(cached);
+  return apiFetch<AppConfig>(key, undefined, { retries: 2, ttlMs: 60_000 });
 }
 
 /* ---------------- Chat (streaming SSE) ---------------- */
@@ -155,6 +212,8 @@ export async function chat(
 /* ---------------- Vote & reveal ---------------- */
 
 export function vote(battleId: number, winner: string): Promise<VoteResult> {
+  cacheInvalidate("/api/leaderboard.php");
+  cacheInvalidate("/api/models.php");
   return apiFetch<VoteResult>("/api/vote.php", {
     method: "POST",
     body: JSON.stringify({ battle_id: battleId, winner }),
@@ -194,7 +253,10 @@ export function fetchLeaderboard(
     qs.set("min_context", String(params.min_context));
   if (params.sort) qs.set("sort", params.sort);
   const q = qs.toString();
-  return apiFetch<LeaderboardResponse>(`/api/leaderboard.php${q ? `?${q}` : ""}`);
+  const path = `/api/leaderboard.php${q ? `?${q}` : ""}`;
+  const cached = cacheGet<LeaderboardResponse>(path);
+  if (cached) return Promise.resolve(cached);
+  return apiFetch<LeaderboardResponse>(path, undefined, { retries: 2, ttlMs: 30_000 });
 }
 
 /* ---------------- Models ---------------- */
@@ -204,7 +266,10 @@ export function listModels(params: { arena?: string; q?: string } = {}): Promise
   if (params.q) qs.set("q", params.q);
   if (params.arena) qs.set("arena", params.arena);
   const q = qs.toString();
-  return apiFetch<ModelListResponse>(`/api/models.php${q ? `?${q}` : ""}`);
+  const path = `/api/models.php${q ? `?${q}` : ""}`;
+  const cached = cacheGet<ModelListResponse>(path);
+  if (cached) return Promise.resolve(cached);
+  return apiFetch<ModelListResponse>(path, undefined, { retries: 2, ttlMs: 60_000 });
 }
 
 export function getModel(id: number): Promise<ModelDetail> {

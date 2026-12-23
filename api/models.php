@@ -307,6 +307,25 @@ if ($id !== null) {
 // All models with optional search + arena filter
 $arenaFilter = arena_normalize($_GET['arena'] ?? '');
 $wantArena = isset($_GET['arena']) && $_GET['arena'] !== '' ? $arenaFilter : null;
+
+// Cache the roster by data version + model fingerprint + the filter set that
+// changes the output, so repeated roster loads (search, direct, compare) hit
+// the file cache instead of re-scanning and re-filtering 77 models.
+$rosterKey = 'models_roster:' . data_version() . '|' . models_fingerprint() . ':' . hash('sha256', json_encode([
+    'q' => $q,
+    'arena' => $wantArena,
+    'provider' => $filterProvider,
+    'license' => $filterLicense,
+    'type' => $filterType,
+    'max_price' => $filterMaxPrice,
+    'min_context' => $filterMinContext,
+    'ready' => $filterReady,
+], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+$cached = cache_get($rosterKey);
+if ($cached !== null && isset($cached['models'])) {
+    json_response(['ok' => true, 'models' => $cached['models'], 'q' => $q]);
+}
+
 $modelCols = db_columns($pdo, 'models');
 $hasMeta = in_array('modalities', $modelCols, true);
 $stmt = $pdo->query(
@@ -403,4 +422,5 @@ foreach ($stmt->fetchAll() as $m) {
     ];
 }
 
+cache_set($rosterKey, ['models' => $out]);
 json_response(['ok' => true, 'models' => $out, 'q' => $q]);
