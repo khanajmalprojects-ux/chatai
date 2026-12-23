@@ -214,16 +214,31 @@ if (!function_exists('migrate_bootstrap_database')) {
                 $pdo = new PDO('sqlite:' . $file, null, null, [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 ]);
-                $pdo->exec((string) file_get_contents($schema));
+                // Run schema.sql through the shared script executor so PRAGMA
+                // statements are applied outside the transaction and SQL
+                // splitting remains aware of quoted strings and comments.
+                migrate_exec_script($pdo, (string) file_get_contents($schema));
                 $pdo = null;
             } catch (Throwable $e) {
+                // A mid-way failure leaves a partial database that would block
+                // future bootstrap runs, so delete the file and let the next
+                // attempt start clean.
+                @unlink($file);
+                foreach ([$file . '-wal', $file . '-shm'] as $sidecar) {
+                    @unlink($sidecar);
+                }
                 return ['ok' => false, 'output' => 'Initialising from schema.sql failed: ' . $e->getMessage(), 'created' => false];
             }
             return ['ok' => true, 'output' => 'Initialised ' . basename($file) . ' from schema.sql.', 'created' => true];
         }
 
-        $result = migrate_sqlite_script($file, (string) file_get_contents($schema));
+        $result = migrate_sqlite_script($file, (string) file_get_contents($schema), true);
         if (!$result['ok']) {
+            // Same partial-DB cleanup for the CLI path.
+            @unlink($file);
+            foreach ([$file . '-wal', $file . '-shm'] as $sidecar) {
+                @unlink($sidecar);
+            }
             return ['ok' => false, 'output' => 'Initialising from schema.sql failed: ' . $result['output'], 'created' => false];
         }
         return ['ok' => true, 'output' => 'Initialised ' . basename($file) . ' from schema.sql.', 'created' => true];
