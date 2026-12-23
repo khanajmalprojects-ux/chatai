@@ -979,8 +979,8 @@ if (!function_exists('vote_integrity_check')) {
     function vote_integrity_check(string $ipHash, int $modelAId, int $modelBId): array
     {
         $today = date('Y-m-d');
-        $cap = (int) env('CHATAIOPS_VOTE_DAILY_CAP', 50);
-        $throttleSeconds = (int) env('CHATAIOPS_VOTE_PAIR_THROTTLE_SECONDS', 86400);
+        $cap = (int) env('CHATAIOPS_VOTE_DAILY_CAP', '50');
+        $throttleSeconds = (int) env('CHATAIOPS_VOTE_PAIR_THROTTLE_SECONDS', '86400');
         $pair = (string) min($modelAId, $modelBId) . ':' . (string) max($modelAId, $modelBId);
         $now = time();
 

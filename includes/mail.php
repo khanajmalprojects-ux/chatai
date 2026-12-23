@@ -24,7 +24,7 @@ if (!function_exists('mail_smtp_config')) {
     function mail_smtp_config(): array
     {
         $host = (string) env('CHATAIOPS_SMTP_HOST', 'smtp.hostinger.com');
-        $port = (int) env('CHATAIOPS_SMTP_PORT', 465);
+        $port = (int) env('CHATAIOPS_SMTP_PORT', '465');
         $user = (string) env('CHATAIOPS_SMTP_USER');
         $pass = (string) env('CHATAIOPS_SMTP_PASS');
         $from = (string) env('CHATAIOPS_SMTP_FROM', $user !== '' ? $user : 'no-reply@' . gethostname());
