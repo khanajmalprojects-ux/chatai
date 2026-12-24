@@ -3726,6 +3726,7 @@ $t->group('security: proxy gate and CSRF');
 
 // proxy_verified() returns true when no secret is configured (local dev).
 putenv('CHATAIOPS_PROXY_SECRET');
+unset($_ENV['CHATAIOPS_PROXY_SECRET'], $_SERVER['CHATAIOPS_PROXY_SECRET']);
 $_SERVER['HTTP_X_CHATAI_PROXY'] = '';
 $t->check('no proxy secret configured: all requests are treated as verified',
     proxy_verified());

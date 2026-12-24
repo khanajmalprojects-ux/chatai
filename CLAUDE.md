@@ -120,7 +120,7 @@ Other assets: `favicon.svg`, `icons.svg`.
 - `robots.txt`, `sitemap.xml`, `ads.txt`, `manifest.webmanifest`, `sw.js`.
 - `docs/` — `DEPLOY.md` (full runbook), `HUMAN_TODO.md`, `BUILD_STATE.md`, `AUTOMATION.md`, `REVIEW.md`, `launch-copy.md`.
 - `backups/` — local DB dumps and site archives. **Never deploy; keep outside the web root.**
-- `frontend/` is retired. Apache and `router.php` keep the URL blocked so older files on a server cannot be exposed.
+- `frontend/` was retired (Next.js removed). The PHP app is the only frontend.
 - `.claude/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` — tooling (ignore in normal work).
 
 ---
@@ -179,7 +179,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 1. **Zero build steps.** Pure PHP + Vanilla JS + CSS. No npm/Composer/webpack.
 2. **PHP 8+.** Strict typing where appropriate; use `json_response()` / `json_error()`; declare helper functions **before** the first response call (response helpers call `exit`; PHP does not hoist conditionally declared functions).
 3. **Environment:** secrets in `.env` (copy `.env.example`). Never commit API keys. Real environment variables win over `.env`.
-4. **Routing/protection:** `.htaccess` and `router.php` must block `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`, `scripts/`, `backups/`, `frontend/`, `browser_shots/`, dotfiles, dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`, archives, `.env`, and lookalike backups. Keep both in sync; `router_decide()` is pure and tested.
+4. **Routing/protection:** `.htaccess` and `router.php` must block `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`, `scripts/`, `backups/`, `browser_shots/`, dotfiles, dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`, archives, `.env`, and lookalike backups. Keep both in sync; `router_decide()` is pure and tested.
 5. **State-changing APIs:** call `require_proxy()` (when `CHATAIOPS_PROXY_SECRET` is set), validate input, rate-limit where applicable, use prepared statements only (no string interpolation into SQL). Admin panel was retired; admin CLI tools live in `tools/`.
 6. **DB:** use `includes/db.php` helpers (`db_exec`, `db_row`, `db_all`) so both `pdo_sqlite` and `CliSqlite` work. For a health probe use `db()` inside `try/catch` (not `get_db()`, which exits with its own 500). Schema changes = new migration file, applied via `migrate.php`.
 7. **Tests:** run `php tests/run.php` and `node tests/polish_css.js` after changes; for deploy checks also run `php tests/smoke.php` and `bash tests/all.sh`. Pages return 200, APIs return JSON; both mock (`local://mock`) and live modes must work.
@@ -231,7 +231,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 ### Security posture (what's in place)
 | Layer | Status |
 |---|---|
-| `.htaccess` deny rules (dotfiles, DB, SQL, includes, scripts, backups, docs, frontend, archives, conf) | ✅ |
+| `.htaccess` deny rules (dotfiles, DB, SQL, includes, scripts, backups, docs, archives, conf) | ✅ |
 | `router.php` mirrors all `.htaccess` denials for `php -S` | ✅ |
 | Nested `.htaccess` in `includes/`, `migrations/`, `tools/`, `tests/`, `uploads/` | ✅ |
 | CSP nonce per request (PHP pages) | ✅ |
@@ -274,7 +274,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - [ ] **Deploy code only.** Follow `docs/DEPLOY.md`. Never upload `database.db`, `.env`, `uploads/` content, `backups/`, `docs/`, `tests/`, or `scripts/` to the PHP web root.
 - [ ] **Keep `backups/` outside the web root.** The local tree has DB dumps and site archives in `backups/`; move them out and update `tools/backup_db.php`/cron so backups never land under `public_html`. Stale root-level files `database.db.pre-rebuild-20261217-013221` and `live_models.json` have been deleted from the working tree (2026-12-22).
 - [ ] **Set host `.env` values:** `CHATAIOPS_BASE_URL=https://chataiopensource.com`, real Razorpay keys + webhook secret, provider keys, `CHATAIOPS_SITE_URL`, and `CHATAIOPS_DB_JOURNAL=delete` if the host filesystem is NFS-backed. Leave `CHATAIOPS_PROXY_SECRET` empty unless a trusted reverse proxy is used.
-- [ ] **Run exposure checks** after upload: `/.env`, `/database.db`, `/migrate.php`, `/includes/*`, `/migrations/*`, `/tests/*`, `/tools/*`, `/scripts/deploy.conf`, `/backups/*`, `/docs/*`, `/frontend/*` must all return 403/404. Confirm security headers (including HSTS on HTTPS) on a normal page.
+- [ ] **Run exposure checks** after upload: `/.env`, `/database.db`, `/migrate.php`, `/includes/*`, `/migrations/*`, `/tests/*`, `/tools/*`, `/scripts/deploy.conf`, `/backups/*`, `/docs/*` must all return 403/404. Confirm security headers (including HSTS on HTTPS) on a normal page.
 - [ ] **Run `php migrate.php --status`** on the host; expect 0 pending.
 - [ ] **Verify mock + live modes** and the full battle → vote → reveal → feedback → leaderboard loop on the live host.
 - [ ] **Test Razorpay in test mode** (create order, pay with test card, webhook creates supporter, access code redeems, delete link works) before switching to live keys.
@@ -368,7 +368,7 @@ Before the production cutover:
 3. Set `CHATAIOPS_SITE_URL`, `CHATAIOPS_BASE_URL`, Razorpay keys/secrets, SMTP vars, and provider keys.
 4. Run `php migrate.php --status`; expect 0 pending. Run migrations against a backed-up database.
 5. Verify `api/health.php` returns `{"ok":true,"status":"ok","checks":{"database":"readable","database_write":"ok",...}}`.
-6. Confirm all blocked paths return 403/404 (`.env`, `database.db`, `includes/`, `migrations/`, `tools/`, `tests/`, `scripts/deploy.conf`, `backups/`, `docs/`, `/frontend/`).
+6. Confirm all blocked paths return 403/404 (`.env`, `database.db`, `includes/`, `migrations/`, `tools/`, `tests/`, `scripts/deploy.conf`, `backups/`, `docs/`).
 7. Confirm security headers on a normal page: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS (on HTTPS).
 8. Run `php tests/run.php`, `node tests/polish_css.js`, `php tests/smoke.php`, and `bash tests/all.sh` before release.
 9. Exercise battle, vote/reveal, streaming, uploads, leaderboards, auth/redeem, payments/webhooks, and agent arenas on staging with mock and live provider keys.
