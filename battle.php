@@ -102,7 +102,7 @@ $pageDescription = $found && $share['voted']
         <div class="page-width narrow">
             <header class="page-hero compact">
                 <p class="page-eyebrow">Shared battle</p>
-                <h1>No battle at that address</h1>
+                <h2>No battle at that address</h2>
                 <p class="page-lede">
                     <?php if ($shareId <= 0): ?>
                         This link is missing its battle number. A shared battle looks like <code>battle.php?id=42</code>.
