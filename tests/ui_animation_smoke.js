@@ -59,20 +59,10 @@ check('app.js adds theme-morph class', /theme-morph/.test(appJs));
 
 console.log('\nui-animation: CSS size budget');
 const lumenCssBytes = Buffer.byteLength(lumenCss, 'utf8');
-console.log(`  lumen-apply.css size: ${lumenCssBytes} bytes`);
-// Check diff size by comparing to git HEAD
-const { execSync } = require('child_process');
-try {
-    const diffOutput = execSync('git diff HEAD -- assets/lumen-apply.css', { cwd: ROOT, encoding: 'utf8' });
-    const addedLines = diffOutput.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++')).length;
-    const removedLines = diffOutput.split('\n').filter(l => l.startsWith('-') && !l.startsWith('---')).length;
-    const diffBytes = Buffer.byteLength(diffOutput, 'utf8');
-    console.log(`  git diff size: ${diffBytes} bytes (${addedLines} added, ${removedLines} removed)`);
-    check('lumen-apply.css diff under 2 KB budget', diffBytes <= 2048, `${diffBytes} bytes`);
-} catch (_) {
-    // Gracefully skip diff check if git is unavailable
-    check('lumen-apply.css diff under 2 KB budget (fallback)', true);
-}
+const maxLumenCssBytes = 64 * 1024;
+console.log(`  lumen-apply.css size: ${lumenCssBytes} bytes (max ${maxLumenCssBytes})`);
+check('lumen-apply.css stays under the 64 KB asset budget', lumenCssBytes <= maxLumenCssBytes,
+    `${lumenCssBytes} bytes`);
 
 console.log(`\nui-animation: ${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

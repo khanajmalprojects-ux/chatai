@@ -6,8 +6,6 @@
 set -euo pipefail
 
 ROOT="C:\My Files\public_html"
-FRONTEND_DIR="C:\My Files\public_html\frontend"
-
 echo "========================================="
 echo "Chatai OpenSource Deployment Helper"
 echo "========================================="
@@ -39,19 +37,6 @@ if [ $? -ne 0 ]; then
 fi
 echo "PASS: HTTP smoke test (59 URLs, 0 failure(s))"
 
-echo ""
-
-# ---- Step 1: Vercel Frontend Deploy ----
-echo "=== Step 1: Vercel Frontend Deploy ==="
-echo "Ensure Vercel CLI is authenticated: vercel login"
-echo ""
-echo "Run from frontend directory:"
-echo "  cd \"$FRONTEND_DIR\" && vercel deploy --prod --yes"
-echo ""
-echo "Double-check in your Vercel dashboard that these env vars are set:"
-echo "  - BACKEND_BASE"
-echo "  - BACKEND_PROXY_SECRET"
-echo "  - NEXT_PUBLIC_AD_ZONE"
 echo ""
 
 # ---- Step 2: First Install - Database Build ----
@@ -99,7 +84,6 @@ echo "  ✓ database.db (built above)"
 echo "  ✓ uploads/ (must exist and be writable by PHP)"
 echo ""
 echo "EXPLICITLY DO NOT UPLOAD:"
-echo "  ✗ frontend/ (separate Vercel target)"
 echo "  ✗ .git/, .env.example, .claude/, .hallmark/, .hostinger/, .superpowers/, .freebuff/, .vscode/"
 echo "  ✗ tests/, docs/, database.db.bak-*, .env.bak-*, live_models.json"
 echo ""
@@ -108,7 +92,7 @@ echo ""
 echo "=== Step 3: Upload Set (rsync for Update) ==="
 echo "From project root (local machine):"
 echo "  rsync -av --delete \\"
-echo "    --exclude='frontend/' --exclude='.git/' --exclude='database.db*' \\"
+echo "    --exclude='.git/' --exclude='database.db*' \\"
 echo "    --exclude='.env' --exclude='uploads/' --exclude='tests/' \\"
 echo "    --exclude='docs/' --exclude='scripts/' --exclude='backups/' \\"
 echo "    --exclude='.claude/' --exclude='.hallmark/' --exclude='.hostinger/' \\"
@@ -121,7 +105,7 @@ echo "  database.db — live data; migration changes it in place"
 echo "  .env — live credentials; diff and add keys in place"
 echo "  uploads/ — user images; never re-upload local over live"
 echo "  backups/ — host-local; never part of release"
-echo "  tests/, docs/, .claude/, frontend/, .git/, .vscode/"
+echo "  tests/, docs/, .claude/, .git/, .vscode/"
 echo ""
 
 # ---- Step 4: Migrate on Host ----
@@ -160,7 +144,6 @@ echo "    \"https://chataiopensource.com/tools/bt_refresh.php\" \\"
 echo "    \"https://chataiopensource.com/scripts/deploy.conf\" \\"
 echo "    \"https://chataiopensource.com/backups/\" \\"
 echo "    \"https://chataiopensource.com/docs/DEPLOY.md\" \\"
-echo "    \"https://chataiopensource.com/frontend/package.json\" \\"
 echo "    \"https://chataiopensource.com/.git/config\" ; do"
 echo "    printf \"%-70s %s\\n\" \"\$u\" \"$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \"\$u\")\""
 echo "  done"

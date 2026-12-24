@@ -9,9 +9,8 @@ declare(strict_types=1);
  * and when it fails for a reason nothing can survive, it gives up immediately
  * rather than cycling the whole pool.
  *
- * This drives api/chat.php through a real HTTP request against a throwaway
- * database whose models point at deliberately unreachable or hostile endpoints,
- * so the retry logic is exercised for real rather than mocked.
+ * This exercises fallback selection and retry classification against a
+ * throwaway database. It does not send requests to any model provider.
  *
  * Run: php tests/fallback.php
  */
@@ -25,6 +24,9 @@ putenv('CHATAIOPS_DB_PATH=' . $tmpDb);
 putenv('CHATAIOPS_LLM_TIMEOUT=3');
 putenv('CHATAIOPS_RATE_LIMIT_ENABLED=0');
 putenv('CHATAIOPS_DEBUG=1');
+// Fixtures need only prove that a provider key is configured; no provider call
+// is made by this suite, so use a dummy value instead of a local .env secret.
+putenv('CHATAIOPS_OPENROUTER_API_KEY=fallback-test-key-not-used');
 
 require_once $root . '/includes/env.php';
 require_once $root . '/includes/helpers.php';
@@ -87,8 +89,8 @@ echo "\n\033[1mfallback: provider failure\033[0m\n";
 // configuration before the failure path is reached:
 //   1. dead     - refuses every connection (models a 429-capable provider by a
 //                 connect timeout, which llm_handle_result reports as status 0)
-//   2. good     - a real OpenRouter free model, proven live during this session
-//   3. good2    - a second real free model, so a swap always has somewhere to go
+//   2. good     - a configured free-model fixture
+//   3. good2    - a second configured free-model fixture, so a swap has somewhere to go
 // The unreachable endpoint is a reserved-for-documentation address, so the
 // connection fails fast and deterministically instead of hanging.
 $deadEndpoint = 'http://127.0.0.1:9/v1/chat/completions';

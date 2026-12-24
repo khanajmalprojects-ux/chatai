@@ -16,7 +16,7 @@ build step, no Composer, no npm.
 ## Development rules (always follow)
 
 1. **Zero build steps** for the main app. Pure PHP + Vanilla JS + CSS. No
-   npm/Composer/webpack in the PHP app. (`frontend/` is a separate Next.js tree.)
+   npm/Composer/webpack in the PHP app.
 2. **PHP 8+.** Strict typing where appropriate; use `json_response()` /
    `json_error()`; declare helper functions **before** the first response call
    (response helpers call `exit`; PHP does not hoist conditionally declared
@@ -25,7 +25,7 @@ build step, no Composer, no npm.
    keys. Real environment variables win over `.env`.
 4. **Routing/protection:** `.htaccess` and `router.php` must block
    `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`,
-   `scripts/`, `backups/`, `frontend/`, `browser_shots/`, dotfiles,
+   `scripts/`, `backups/`, `browser_shots/`, dotfiles,
    dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`,
    archives, `.env`, and lookalike backups. Keep both in sync;
    `router_decide()` is pure and tested.

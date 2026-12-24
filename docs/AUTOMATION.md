@@ -1,11 +1,9 @@
 # AUTOMATION
 
-This document covers **two separate deployments**:
-
-1. **PHP app on Hostinger** — the `chataiopensource` arena app (this repo).
-2. **Next.js frontend on Vercel** — the `frontend/` directory (already linked).
-
-They are independent. The automation below is for the PHP app only.
+This project has one production application: the PHP, HTML, CSS, and vanilla
+JavaScript app in this repository. Deploy it to Hostinger with the script
+below. The public apex domain must point to the Hostinger site before the
+cutover can be considered complete.
 
 ---
 
@@ -28,7 +26,7 @@ committed runtime files only and never touches `database.db`, `.env` or
 2. **Uncommitted-changes guard** — aborts if there are uncommitted tracked
    changes. Then builds the release with `git archive -o`, excluding
    everything `docs/DEPLOY.md` says must not be uploaded (`tests/`, `docs/`,
-   `.claude/`, `frontend/`, `live_models.json`, `README.md`, `HANDOFF.md`,
+   `.claude/`, the retired `frontend/` path, `live_models.json`, `README.md`, `HANDOFF.md`,
    `.env.example`, `.git/`, `.vscode/`, `.hallmark/`, `.hostinger/`,
    `.superpowers/`, `.freebuff/`), verifies no forbidden path is in the
    archive, verifies every required runtime file **is** in it, and lists the
@@ -82,61 +80,26 @@ jobs keep them scheduled.
 
 ---
 
-## 2. Next.js frontend on Vercel
+## Public domain cutover
 
-The `frontend/` directory is a separate Next.js 16 app already linked to
-Vercel project `prj_hkG7rZLKzsOP6UWmFcEVjBpJ467i` (team `team_191uS4w1ecnZw43XXNsBwqEA`).
+The deploy script targets the Hostinger SSH host and checks
+`https://chataiopensource.com` after upload. Before running it against
+production:
 
-### Which host serves the domain?
+1. Set the apex domain's DNS to the Hostinger site and attach the domain to
+   the same document root as the PHP app.
+2. Set `HOST` in the ignored `scripts/deploy.conf` to the Hostinger SSH
+   hostname or IP. The public domain is not a valid SSH target while its DNS
+   points elsewhere.
+3. Confirm the SSH key configured for the deploy script exists and that a
+   read-only SSH probe succeeds.
+4. Run `bash scripts/deploy.sh --dry-run`, then run the full local suites.
+5. Deploy and verify the homepage, API health, protected paths, and the
+   feature flows listed in `docs/DEPLOY.md`.
 
-**`chataiopensource.com` is served by Vercel, not Hostinger.** Verified
-2026-12-17 from the live response headers:
-
-```
-Server: Vercel
-X-Matched-Path: /
-X-Nextjs-Prerender: 1
-X-Vercel-Cache: HIT
-X-Vercel-Id: bom1::5t6xz-...
-```
-
-The DNS A record for `chataiopensource.com` is `64.29.17.1` (Vercel), and
-`ssh -p 22 u463147971@chataiopensource.com` times out — the domain does not
-route to the Hostinger host. The PHP app on Hostinger is therefore **not**
-what answers `https://chataiopensource.com` today.
-
-This matters for the deploy script: `HEALTH_URL` is
-`https://chataiopensource.com`, so the post-deploy health check validates the
-**Vercel** frontend, not the Hostinger PHP site. If the PHP site is meant to
-serve the domain, the DNS record has to be pointed at Hostinger first.
-
-### Deploy step
-
-```bash
-cd frontend && vercel --prod
-```
-
-Or push to the linked Git branch — Vercel auto-deploys on push.
-
-### Ad tag on the Vercel frontend
-
-`frontend/components/AdManager.tsx` is route-gated **and** consent-gated:
-
-- Only `REFERENCE_ROUTES` (`/blog`, `/faq`, `/about`, `/terms`, `/privacy`,
-  `/how-it-works`, `/datasets`, `/support`, `/search`) may load an ad script.
-- The script only loads after the visitor clicks "Allow" in the consent banner
-  (`localStorage` key `arena-consent`).
-- The every-page ad tag was removed in commit `8618528` — a third-party script
-  in `<head>` can hook `fetch`/XHR and read model response text, which breaks
-  blind Battle integrity. Do not re-add an every-page tag.
-
-Verified 2026-12-17: `nap5k.com` appears **nowhere** in `frontend/` source
-and **nowhere** on the live homepage. It survives only in stale
-`frontend/.next/dev/` build artifacts (gitignored, not deployed) and in
-`tests/run.php`, which asserts its absence.
-
-The PHP site and the Vercel frontend are separate deployments. The PHP side
-serves ads on reference pages only, never on battle/vote/share/admin pages.
+`CHATAIOPS_PROXY_SECRET` should be empty when the PHP app serves its own
+same-origin requests. Keep it configured only when a trusted reverse proxy
+actually forwards API requests and sends the matching header.
 
 ---
 
@@ -162,7 +125,7 @@ These require human action before the cron will be useful:
 
 ## What I built vs. what was asked
 
-- [x] `scripts/deploy.sh` — one-command deploy, `--dry-run` mode that really
+- [x] `scripts/deploy.sh` — one-command PHP-site deploy, `--dry-run` mode that really
   builds and inspects the archive locally, read-only SSH probe for the real
   home/site path (aborts if no `index.php` + `database.db`), uncommitted-changes
   guard, `git archive -o` with the DEPLOY.md exclusion list, archive content
@@ -227,12 +190,12 @@ maintenance.sh: 2026-12-17 06:33:32 ... exit=0
 
 ## Deferred minors
 
-- `Live_models.json` (local scratch from model sync) — regenerated, not shipped.
-- `frontend/` (archived Next.js copy) — different deployment target (Vercel).
-- `live_models.json` cleanup after deploy.
+- `live_models.json` (local scratch from model sync) — regenerated, not shipped.
 
 ---
 
 **Commit**: `19c2888` — "Split DEPLOY.md into first-install and update-a-live-site paths".
 
-**Do NOT deploy.** No SFTP/FTP upload, no host modification, no push to any live site.
+**Cutover is not verified yet.** Confirm the apex DNS points to Hostinger and
+the configured SSH target is reachable before deploying. The PHP test suite
+can verify local code, but it cannot verify a live domain cutover.

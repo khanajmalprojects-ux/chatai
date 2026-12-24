@@ -27,8 +27,7 @@ The registry (`includes/arena.php`) defines **12 arenas**: Text, Code, WebDev, C
 ## Tech stack
 
 - **Backend:** PHP 8+ with PDO/SQLite (`database.db`). Fallback SQLite CLI driver `includes/cli_sqlite.php` when `pdo_sqlite` is unavailable. WAL is the default journal mode; `CHATAIOPS_DB_JOURNAL=delete` is the shared-hosting fallback.
-- **Main frontend:** Vanilla HTML5, CSS3, JavaScript. No frameworks, no Composer, no npm, no build step.
-- **Archived frontend:** `frontend/` is a Next.js 16 / React 19 copy. It is a **separate deployment target (Vercel)** and must never be uploaded to the PHP web root; it has its own `package.json`, `.env.local`, `.vercel`, and proxy route `app/api/[...path]/route.ts`.
+- **Frontend:** PHP-rendered HTML5, CSS3, and vanilla JavaScript. No frontend framework, Composer, npm, or build step.
 - **Storage:** SQLite `database.db`; schema in `schema.sql`; incremental changes in `migrations/`, applied by `migrate.php`.
 - **Providers:** LLM calls go through `includes/llm.php` + `includes/provider_health.php` (DB-backed circuit breaker via `health_is_open()`, consulted by `llm_check_circuit_breaker()`) + `includes/cost_guard.php`. Mock mode `local://mock` works with no keys. Live keys come from `.env`.
 - **Security posture:** CSP nonces + security headers (`includes/shell.php`), `.htaccess` + `router.php` hardening, `CHATAIOPS_PROXY_SECRET` gate (`require_proxy()`), rate limiting (`rate_limit()`), hashed API keys (`includes/api_keys.php`), session auth (`includes/auth.php`), Razorpay webhook HMAC-SHA256 verification (`api/donation_webhook.php`).
@@ -110,7 +109,7 @@ Other assets: `favicon.svg`, `icons.svg`.
 
 ### `tools/` and `scripts/`
 - `tools/` — CLI jobs: `backup_db.php`, `bt_refresh.php`, `api_key_reset.php`, `model_health.php`, `site_health.php`, `make_arena_page.php`, etc. Not web-reachable.
-- `scripts/` — `deploy.sh` (git-archive release + backup + migrate + health check; `HEALTH_URL` must be the PHP origin, not the Vercel apex), `deploy.conf` (gitignored; real host/user), `deploy.conf.example`, `cron/` (`backup.sh`, `health_check.sh`, `maintenance.sh`, `model_health.sh`).
+- `scripts/` — `deploy.sh` (git-archive release + backup + migrate + public PHP-site health check), `deploy.conf` (gitignored; real host/user), `deploy.conf.example`, `cron/` (`backup.sh`, `health_check.sh`, `maintenance.sh`, `model_health.sh`).
 
 ### Other
 - `schema.sql` — canonical schema (seeds models, categories, arenas, reasons, presets).
@@ -121,7 +120,7 @@ Other assets: `favicon.svg`, `icons.svg`.
 - `robots.txt`, `sitemap.xml`, `ads.txt`, `manifest.webmanifest`, `sw.js`.
 - `docs/` — `DEPLOY.md` (full runbook), `HUMAN_TODO.md`, `BUILD_STATE.md`, `AUTOMATION.md`, `REVIEW.md`, `launch-copy.md`.
 - `backups/` — local DB dumps and site archives. **Never deploy; keep outside the web root.**
-- `frontend/` — Next.js 16/React 19 app (separate Vercel deploy target; never upload to PHP web root). `frontend/.vercel-deploy/` holds local Vercel helper scripts/token scratch — gitignored and eslint-ignored; never commit it.
+- `frontend/` is retired. Apache and `router.php` keep the URL blocked so older files on a server cannot be exposed.
 - `.claude/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` — tooling (ignore in normal work).
 
 ---
@@ -147,7 +146,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 
 ## Design system (current look)
 
-**Next.js/Vercel-style, light, modern-minimal**, implemented in `assets/lumen-apply.css` (loaded last):
+**Light, modern-minimal**, implemented in `assets/lumen-apply.css` (loaded last):
 
 - **Palette:** light paper (`#fafafa`), white surfaces, near-black ink (`#0a0a0a`), hairline neutral borders, small neutral shadows. Dark mode mirrors the system on near-black.
 - **Type:** **Geist** (UI/display) + **Geist Mono** (code/readouts). Headings are Geist semibold, sentence case, tight-tracked. No serif.
@@ -177,7 +176,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 
 ## Development rules (always follow)
 
-1. **Zero build steps** for the main app. Pure PHP + Vanilla JS + CSS. No npm/Composer/webpack in the PHP app. (`frontend/` is a separate, optional Next.js tree.)
+1. **Zero build steps.** Pure PHP + Vanilla JS + CSS. No npm/Composer/webpack.
 2. **PHP 8+.** Strict typing where appropriate; use `json_response()` / `json_error()`; declare helper functions **before** the first response call (response helpers call `exit`; PHP does not hoist conditionally declared functions).
 3. **Environment:** secrets in `.env` (copy `.env.example`). Never commit API keys. Real environment variables win over `.env`.
 4. **Routing/protection:** `.htaccess` and `router.php` must block `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`, `scripts/`, `backups/`, `frontend/`, `browser_shots/`, dotfiles, dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`, archives, `.env`, and lookalike backups. Keep both in sync; `router_decide()` is pure and tested.
@@ -228,7 +227,6 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - **Search grounding:** Tavily/Serper/Brave web search injects cited sources into the system prompt for the Search arena.
 - **Analytics:** consent-gated first-party pageview beacon (path/referrer only); rate-limited.
 - **SEO/meta:** `sitemap.xml` (28 static + model pages), `robots.txt`, `manifest.webmanifest`, `sw.js` (shell-only service worker), structured `<head>` per page.
-- **Next.js frontend** (`frontend/`): builds clean, lint clean, nonce-based CSP per request (`frontend/proxy.ts`), API proxy with allowlist/body caps/real-IP forwarding/SSE-safe timeout/cookie passthrough.
 
 ### Security posture (what's in place)
 | Layer | Status |
@@ -263,8 +261,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 | Reasoning extraction | `php tests/probe_reasoning.php` | 10 cases passed |
 | SEO smoke | `node tests/seo_smoke.js` | 23 passed, 0 failed |
 | `tests/all.sh` | `bash tests/all.sh` | Passes (stale `admin_health_dom.js` reference removed) |
-| Next.js lint | `npm run lint` (in `frontend/`) | Clean |
-| Next.js build | `npm run build` (in `frontend/`) | Succeeds (all routes compile) |
+| Frontend stack | PHP-rendered HTML, CSS, vanilla JavaScript | No Node build step |
 
 ---
 
@@ -272,16 +269,15 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 
 ### P0 — do before the first public launch
 
-- [ ] **Hostinger deploy automation.** No credentials on this machine; every PHP change needs a manual hPanel upload. Create an hPanel API token (dashboard → My Profile → API Tokens, File Manager scope) and script the upload, or set up Hostinger Git Sync with a remote.
+- [ ] **Verify Hostinger deploy access.** The configured SSH target did not respond during the 2026-12-24 cutover check. Confirm the Hostinger SSH hostname/key, then use `scripts/deploy.sh`.
 - [ ] **Add a git remote.** The repo has none — all history is local-only and unpushed; uncommitted edits (e.g. the About section) have no backup.
-- [ ] **Deploy code only.** Follow `docs/DEPLOY.md`. Never upload `database.db`, `.env`, `uploads/` content, `backups/`, `docs/`, `tests/`, `scripts/`, `frontend/` to the PHP web root.
+- [ ] **Deploy code only.** Follow `docs/DEPLOY.md`. Never upload `database.db`, `.env`, `uploads/` content, `backups/`, `docs/`, `tests/`, or `scripts/` to the PHP web root.
 - [ ] **Keep `backups/` outside the web root.** The local tree has DB dumps and site archives in `backups/`; move them out and update `tools/backup_db.php`/cron so backups never land under `public_html`. Stale root-level files `database.db.pre-rebuild-20261217-013221` and `live_models.json` have been deleted from the working tree (2026-12-22).
-- [ ] **Set host `.env` values:** `CHATAIOPS_BASE_URL=https://chataiopensource.com`, `CHATAIOPS_PROXY_SECRET` (and matching `BACKEND_PROXY_SECRET` on Vercel), real Razorpay keys + webhook secret, provider keys, `CHATAIOPS_SITE_URL`, and `CHATAIOPS_DB_JOURNAL=delete` if the host filesystem is NFS-backed.
+- [ ] **Set host `.env` values:** `CHATAIOPS_BASE_URL=https://chataiopensource.com`, real Razorpay keys + webhook secret, provider keys, `CHATAIOPS_SITE_URL`, and `CHATAIOPS_DB_JOURNAL=delete` if the host filesystem is NFS-backed. Leave `CHATAIOPS_PROXY_SECRET` empty unless a trusted reverse proxy is used.
 - [ ] **Run exposure checks** after upload: `/.env`, `/database.db`, `/migrate.php`, `/includes/*`, `/migrations/*`, `/tests/*`, `/tools/*`, `/scripts/deploy.conf`, `/backups/*`, `/docs/*`, `/frontend/*` must all return 403/404. Confirm security headers (including HSTS on HTTPS) on a normal page.
 - [ ] **Run `php migrate.php --status`** on the host; expect 0 pending.
 - [ ] **Verify mock + live modes** and the full battle → vote → reveal → feedback → leaderboard loop on the live host.
 - [ ] **Test Razorpay in test mode** (create order, pay with test card, webhook creates supporter, access code redeems, delete link works) before switching to live keys.
-- [ ] **Verify Vercel env:** confirm `BACKEND_BASE`, `BACKEND_PROXY_SECRET`, and `NEXT_PUBLIC_AD_ZONE` are set; confirm `frontend/.env.local` is not committed.
 
 ### P1 — hardening and reliability
 
@@ -336,26 +332,31 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 
 ## Deployment and application inventory (runtime surfaces)
 
-### Live hosts (verified 2026-12-22)
+### Live host and cutover status (checked 2026-12-24)
 
-The brand runs on **two separate live deployments** that must be kept in sync by hand:
+The PHP app in this repository is the only application to deploy. The apex
+domain still resolves to the previous Vercel target, while `www` and `api`
+resolve to Hostinger. The configured SSH probe timed out and its configured
+identity file was unavailable, so no live deployment or DNS change has been
+verified. Do not treat local test results as proof that the public domain has
+switched.
 
-| Host | Backend | URL form | Deploy method |
-|---|---|---|---|
-| `www.chataiopensource.com` | PHP app (this repo root) | `/*.php` | Manual upload to Hostinger (hPanel File Manager / FTP). **No Hostinger credentials exist on this machine** — needs an hPanel API token (dashboard → My Profile → API Tokens) or a manual upload per change. |
-| `chataiopensource.com` (non-www) | Next.js build (`frontend/`) | clean URLs (`/about`, `/leaderboard`) | `cd frontend && vercel deploy --prod --yes` — CLI is authenticated (account `khanajmalprojects-4287`, project `frontend`, linked via `frontend/.vercel/project.json`). |
+Before the production cutover:
 
-Facts that matter when deploying:
+1. Point the apex domain at the Hostinger site and attach it to the PHP app's
+   document root.
+2. Set `HOST` and `SSH_KEY` in the ignored `scripts/deploy.conf` to a working
+   Hostinger SSH endpoint and key. The current endpoint/key did not connect.
+3. Clear `CHATAIOPS_PROXY_SECRET` on the PHP host unless a trusted reverse
+   proxy is still forwarding requests with that header.
+4. Run the dry run and local suites, deploy, then run the public smoke and
+   exposure checks in `docs/DEPLOY.md`.
 
-- **This folder is a local working copy, not the server.** Editing `about.php` here does not change the live site. There is **no git remote** — nothing pushes anywhere automatically; commit history is local-only.
-- **URL schemes differ and old links 404.** Vercel has no `/battle` (battle UI is at `/`) and no `/search-arena` (it is `/search`), and 403s every `*.php` URL. Hostinger has no clean URLs. Cross-linking between the two schemes is a known gap.
-- **Vercel env vars** (dashboard-managed): `BACKEND_URL`, `API_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
-- `vercel build` fails locally on Windows with EPERM symlink errors in the CLI cache — platform builds still succeed; ignore the local error.
-- **Every content change must land in both trees** — `*.php` (root) and `frontend/app/**/page.tsx` — then be deployed to both hosts. Working example (2026-12-22): the "AI for Business" About section, whose copy points at the real managed-install offering on `support.php` / `/support`. It is live on Vercel; the Hostinger `about.php` upload is still pending (no credentials).
-
-- **Canonical PHP app:** the project root is the production PHP/SQLite application. Public entry points are PHP pages; JSON services live in `api/`; shared database, model, media, payment, auth, and provider code lives in `includes/`.
-- **Next.js deployment:** `frontend/` is a separate Next.js 16 / React 19 application that proxies selected PHP APIs through `frontend/app/api/[...path]/route.ts`. Deploy to Vercel; never upload to the PHP web root.
-- **Vercel proxy:** `BACKEND_BASE` selects the PHP origin and `BACKEND_PROXY_SECRET` must match `CHATAIOPS_PROXY_SECRET` on the PHP backend. Allowlisted endpoints only; never a catch-all.
+- **This folder is a local working copy, not the server.** Editing PHP files
+  here does not change the live site. There is no configured Git remote.
+- **Canonical PHP app:** public pages are PHP files that render HTML; JSON
+  services live in `api/`; shared database, model, media, payment, auth, and
+  provider code lives in `includes/`.
 - **Database:** SQLite WAL is the source of truth. Use `CHATAIOPS_DB_PATH` to override the default location. Keep backups outside the web root. Set `CHATAIOPS_DB_JOURNAL=delete` on NFS hosts.
 - **Migrations:** initialize from `schema.sql`, then run `php migrate.php`. Verify with `php migrate.php --status`. Do not deploy schema edits only in `schema.sql`.
 - **Apache:** uses root and nested `.htaccess` files. `AllowOverride All` must be set on the vhost for the deny rules to take effect. `router.php` is for `php -S` only; Apache must not publish it.
@@ -363,12 +364,12 @@ Facts that matter when deploying:
 ### Deployment checklist
 
 1. Configure all required env variables at the host (never rely on a deployed `.env` with real secrets).
-2. Set `CHATAIOPS_PROXY_SECRET` on PHP and matching `BACKEND_PROXY_SECRET` on Vercel.
+2. Leave `CHATAIOPS_PROXY_SECRET` empty unless a trusted reverse proxy is configured.
 3. Set `CHATAIOPS_SITE_URL`, `CHATAIOPS_BASE_URL`, Razorpay keys/secrets, SMTP vars, and provider keys.
 4. Run `php migrate.php --status`; expect 0 pending. Run migrations against a backed-up database.
 5. Verify `api/health.php` returns `{"ok":true,"status":"ok","checks":{"database":"readable","database_write":"ok",...}}`.
-6. Confirm all blocked paths return 403/404 (`.env`, `database.db`, `includes/`, `migrations/`, `tools/`, `tests/`, `scripts/deploy.conf`, `backups/`, `docs/`, `frontend/`).
+6. Confirm all blocked paths return 403/404 (`.env`, `database.db`, `includes/`, `migrations/`, `tools/`, `tests/`, `scripts/deploy.conf`, `backups/`, `docs/`, `/frontend/`).
 7. Confirm security headers on a normal page: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS (on HTTPS).
-8. Run `php tests/run.php`, `node tests/polish_css.js`, `php tests/smoke.php`, `bash tests/all.sh`, `npm run build`, `npm run lint` (from `frontend/`) before release.
+8. Run `php tests/run.php`, `node tests/polish_css.js`, `php tests/smoke.php`, and `bash tests/all.sh` before release.
 9. Exercise battle, vote/reveal, streaming, uploads, leaderboards, auth/redeem, payments/webhooks, and agent arenas on staging with mock and live provider keys.
 10. Test Razorpay in test mode (create order → pay → webhook → supporter created → access code redeems → delete link works) before switching to live keys.

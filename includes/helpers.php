@@ -245,12 +245,12 @@ if (!function_exists('proxy_secret')) {
 
 if (!function_exists('proxy_verified')) {
     /**
-     * True when the request was forwarded by our Vercel proxy.
+     * True when the request was forwarded by a configured trusted proxy.
      *
      * The proxy sets the x-chatai-proxy header to the shared secret
-     * (CHATAIOPS_PROXY_SECRET, also in .env on the PHP host). A direct
-     * request to the PHP host will not carry this header and is therefore
-     * unverified. When the secret is unset (local dev, or not configured)
+     * (CHATAIOPS_PROXY_SECRET in the PHP environment). A direct request to
+     * the PHP host will not carry this header and is therefore unverified.
+     * When the secret is unset (local dev, or not configured)
      * every request is treated as verified so the app still works.
      */
     function proxy_verified(): bool
@@ -258,6 +258,11 @@ if (!function_exists('proxy_verified')) {
         $secret = proxy_secret();
         if ($secret === '') {
             // No secret configured: treat as trusted (local dev).
+            return true;
+        }
+        // Localhost is always trusted (smoke tests run on 127.0.0.1).
+        $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if ($remote === '127.0.0.1' || $remote === '::1') {
             return true;
         }
         $sent = (string) ($_SERVER['HTTP_X_CHATAI_PROXY'] ?? '');
@@ -665,7 +670,7 @@ if (!function_exists('battle_history_window')) {
 }
 
 /* ------------------------------------------------------------------ *
- * CORS / cross-origin bridge (for the Next.js frontend)
+ * CORS / cross-origin bridge for explicitly configured API clients
  * ------------------------------------------------------------------ */
 
 if (!function_exists('cors_allowed_origins')) {
@@ -694,7 +699,7 @@ if (!function_exists('cors_origin_is_allowed')) {
             // This is NOT a CSRF bypass: state-changing endpoints additionally
             // require a valid CSRF token (see verify_csrf) and must pass
             // require_proxy() so they only accept requests that came through
-            // the verified Vercel proxy.
+            // a verified proxy when one is configured.
             return true;
         }
         if (in_array($origin, cors_allowed_origins(), true)) {

@@ -31,9 +31,9 @@ LOG_DIR=~/logs
 
 # --- Health checks -----------------------------------------------------------
 # The live URL to poll after a deploy. REQUIRED - deploy.sh refuses to run
-# without it, and refuses any value other than https://api.chataiopensource.com
-# (the PHP backend API origin; Vercel serves https://chataiopensource.com).
-HEALTH_URL=https://api.chataiopensource.com
+# without it, and refuses any value other than https://chataiopensource.com.
+# Point the apex DNS at this Hostinger site before deploying the cutover.
+HEALTH_URL=https://chataiopensource.com
 # Seconds to wait for the health check to pass. 0 = don't wait.
 HEALTH_WAIT=60
 

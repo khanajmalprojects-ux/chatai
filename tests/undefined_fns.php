@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 $root = dirname(__DIR__);
 $files = [];
-$skipPrefixes = ['vendor/', 'tests/', 'node_modules/', 'frontend/', '.git/', '.claude/', 'backups/'];
+$skipPrefixes = ['vendor/', 'tests/', 'node_modules/', '.git/', '.claude/', 'backups/'];
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
 foreach ($it as $f) {
     if ($f->isFile() && $f->getExtension() === 'php') {

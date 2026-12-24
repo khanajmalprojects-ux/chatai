@@ -2004,11 +2004,6 @@ foreach ($htmlIterator as $entry) {
     if (strtolower($entry->getExtension()) !== 'html') {
         continue;
     }
-    // The archived Next.js copy is not served by this app; it is checked
-    // separately below because it is a different deployment target.
-    if (str_starts_with($rel, 'frontend/')) {
-        continue;
-    }
     $staticHtml[$rel] = (string) @file_get_contents($path);
 }
 $t->check('the repo has static html files to check', $staticHtml !== []);
@@ -2016,13 +2011,6 @@ foreach ($staticHtml as $rel => $html) {
     $t->notContains($rel . ' loads no second ad tag', 'nap5k.com', $html);
     $t->notContains($rel . ' loads no ad loader', '5gvci.com/act/files/tag.min.js', $html);
 }
-
-// The archived Next.js frontend is tracked in git and carries its own ad
-// manager. It is not the deployed app, but a stale copy of the every-page tag
-// in the repository is one `vercel deploy` away from being live again.
-$frontendAd = (string) @file_get_contents($root . '/frontend/components/AdManager.tsx');
-$t->notContains('the archived frontend loads no second ad tag', 'nap5k.com', $frontendAd);
-$t->notContains('the archived frontend has no second ad zone', 'NEXT_PUBLIC_AD_ZONE_2', $frontendAd);
 
 // The consent gate still works for the one tag that remains: it is deferred
 // behind the visitor's choice, and the template is inert until accepted.
@@ -3869,6 +3857,8 @@ $t->contains('api/activity.php masks unvoted model B', 'Anonymous B', $activityS
 $shellSrc = (string) @file_get_contents($root . '/includes/shell.php');
 $t->check('includes/shell.php closes the privacy anchor tag',
     preg_match('/href="privacy\.php"[^>]*>\s*<svg/', $shellSrc) === 1);
+$t->same('includes/shell.php marks both structured data blocks as JSON-LD', 2,
+    preg_match_all('/<script\s+type="application\/ld\+json"[^>]*>/', $shellSrc));
 
 // 5. Mutating secondary endpoints enforce rate_limit() and stale stub is gone.
 foreach (['api/threads.php', 'api/rewards.php', 'api/verify-payment.php'] as $rlFile) {

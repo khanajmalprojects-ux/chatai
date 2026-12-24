@@ -70,8 +70,8 @@ Last verified: 2026-12-22 (HEAD `265d281`).
   never opens a database. Verified: all 32 top-level pages render, a real
   battle completes with both responses and a vote, 835 assertions pass.
 - Ad-tag removal in shell (`8618528`); ads only on reference pages, never on
-  battle/vote/share/admin. `404.html` has 0 `<script>` tags. `frontend/`
-  `AdManager.tsx` is route-gated + consent-gated (frozen tree, not deployed).
+  battle/vote/share/admin. `404.html` has 0 `<script>` tags. The former
+  Next.js source tree was removed on 2026-12-24; PHP pages are the only app UI.
 - `api/models.php` provider-config leak fix (`1a5c5ab`).
 - `web_search` result-shape fix (`b4054a0`).
 - Fail-closed pricing: NULL price = unknown, never free (`d942251`, `40ca5a5`).
@@ -213,10 +213,8 @@ parsing, day-row race, api_key prefix matching) and `1a4a533`
 3. **Windows PATH scan does not strip quotes (reviewer finding, nit).**
    `includes/migrate.php` PATH scan: a quoted PATH entry
    (`"C:\Program Files\..."`) fails `is_executable()` and is skipped.
-4. **Frontend/PHP ad-page divergence (frozen tree).** `frontend/components/AdManager.tsx`
-   `REFERENCE_ROUTES` omits `/leaderboard`, `/model`, `/explorer` which the PHP
-   side serves ads on. `frontend/` stays frozen per brief rule 8 — noted, not
-   actioned.
+4. **Frontend/PHP ad-page divergence — resolved 2026-12-24.** The separate
+   Next.js source tree was removed. The PHP app is the only maintained UI.
 5. **`tests/all.sh` always exits 1 (pre-existing).** `tests/all.sh:82` still
    lists `admin_health_dom` in the JS harness list, but that file was deleted
    in commit `532a197` (the Next.js frontend overhaul) and is absent from

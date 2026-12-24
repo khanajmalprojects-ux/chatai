@@ -25,9 +25,8 @@ if (!function_exists('auth_session_start')) {
             'lifetime' => 0,
             'path' => '/',
             'httponly' => true,
-            // The Next.js frontend proxies /api/* on its own origin, so its
-            // cookies are first-party there. Lax blocks cross-site POSTs while
-            // still working for same-site navigation.
+            // Same-site navigation and API calls use this cookie. Lax blocks
+            // cross-site POSTs while allowing normal same-site navigation.
             'samesite' => 'Lax',
             'secure' => $secure,
         ]);

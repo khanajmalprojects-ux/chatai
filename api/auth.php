@@ -64,6 +64,18 @@ switch ($action) {
         json_ok(['user' => $user]);
         break;
 
+    case 'delete':
+        $user = auth_user();
+        if ($user === null) {
+            json_error('Not signed in.', 401);
+        }
+        $result = auth_delete_account((int) $user['id']);
+        if (!$result['ok']) {
+            json_error($result['error'] ?? 'Could not delete account.', 400);
+        }
+        json_ok(['message' => 'Account deleted.']);
+        break;
+
     default:
         json_error('Unknown action.', 400);
 }

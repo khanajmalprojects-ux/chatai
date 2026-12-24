@@ -19,9 +19,8 @@
 #      backup fails.
 #   4. Snapshot the remote code, upload the release, extract, and migrate in
 #      place.
-#   5. Backend health check on HEALTH_URL (the PHP API host): /api/config.php
-#      and /api/leaderboard.php must be 200, /.env and /database.db must be
-#      blocked. A Vercel frontend check is optional and never gates this deploy.
+#   5. Health check on the public PHP site: the homepage and /api/health.php
+#      must be healthy, and /.env and /database.db must be blocked.
 #      Restore the old code on failure.
 #
 # On any failure from the extract step on, the pre-deploy code snapshot is
@@ -50,12 +49,12 @@ for v in HOST USER REMOTE_SITE BACKUP_DIR HEALTH_URL; do
   eval "val=\${$v:-}"
   [ -n "$val" ] || { echo "$v is empty in $CONF" >&2; exit 2; }
 done
-# HEALTH_URL must be the PHP backend origin on the API host, NOT the Vercel
-# frontend at the apex: a Vercel 200 must never green-light a backend deploy.
+# HEALTH_URL is the public site origin. The apex DNS must point to this PHP
+# host before deployment so a different hosting target cannot pass the check.
 HEALTH_URL="${HEALTH_URL%/}"
 case "$HEALTH_URL" in
-  https://api.chataiopensource.com) : ;;
-  *) echo "HEALTH_URL must be https://api.chataiopensource.com (PHP backend); got: $HEALTH_URL" >&2; exit 2 ;;
+  https://chataiopensource.com) : ;;
+  *) echo "HEALTH_URL must be https://chataiopensource.com (PHP site); got: $HEALTH_URL" >&2; exit 2 ;;
 esac
 
 # Everything DEPLOY.md's allowlist says must NOT reach the server.

@@ -92,8 +92,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [ ] **Apply to sponsor programs** — same.
 - [ ] **Confirm no ad or third-party JS appears on battle, vote, share, or admin
       pages** after any new network is added. Re-run the sweep across all
-      `*.html`, `*.php`, `*.tsx`, `*.ts`, `*.js` (including `404.html` and
-      `frontend/`) before each launch.
+      `*.html`, `*.php`, and `*.js` (including `404.html`) before each launch.
 - [ ] **Confirm sponsored content is labelled and kept out of the rankings.**
 
 ## 7. Launch

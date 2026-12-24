@@ -148,7 +148,7 @@ configuration that has no business in a public web root.
 | `README.md`, `HANDOFF.md`, `.env.example` | Not required at runtime. `.env.example` is a template, not a config. |
 | `database.db.bak-*`, `.env.bak-*` | Secret copies of the database and the credentials. Never upload these. |
 | `live_models.json` | Local scratch from a model sync. Regenerated, not shipped. |
-| `frontend/` | The Next.js copy. It is a **separate deployment target (Vercel)** with its own proxy to this PHP backend (`BACKEND_BASE` + `BACKEND_PROXY_SECRET`); it is never uploaded into this web root and is not served by this app. |
+| `frontend/` | Retired source path. No app files remain; Apache and `router.php` block the path so stale files from an older deployment stay private. |
 | `.git/`, `.vscode/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` | Local tooling and agent state. `.hallmark/salt` is a local secret; none of it is needed at runtime. |
 
 The per-directory `.htaccess` deny rules (`includes/`, `migrations/`,
@@ -283,7 +283,7 @@ Explicitly **not** in the upload:
 | `.env` | Live credentials. Step 2 already diffed it; you add missing keys in place. |
 | `uploads/` (any file in it) | User images referenced by live pages. |
 | `backups/` | Host-local. Never part of a release. |
-| `tests/`, `docs/`, `.claude/`, `live_models.json`, `frontend/`, `.git/`, `.vscode/` | Development-only; see the first-install allowlist. |
+| `tests/`, `docs/`, `.claude/`, `live_models.json`, retired `frontend/`, `.git/`, `.vscode/` | Development-only; see the first-install allowlist. |
 
 ## 4. Migrate on the host
 
@@ -403,7 +403,7 @@ for u in \
   "https://chataiopensource.com/scripts/deploy.conf" \
   "https://chataiopensource.com/backups/" \
   "https://chataiopensource.com/docs/DEPLOY.md" \
-  "https://chataiopensource.com/frontend/package.json" \
+  "https://chataiopensource.com/frontend/" \
   "https://chataiopensource.com/.git/config" ; do
   printf "%-70s %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u")"
 done
@@ -420,7 +420,7 @@ done
 | `/tools/*.php` | 403/404 | Background scripts. |
 | `/scripts/deploy.conf` | 403/404 | Real host/user deploy config. |
 | `/backups/*` | 403/404 | Local database dumps and site archives. Keep this folder outside `public_html` too. |
-| `/docs/*`, `/frontend/*` | 403/404 | Internal docs and the separate Next.js tree. |
+| `/docs/*`, `/frontend/*` | 403/404 | Internal docs and any stale files from the retired frontend path. |
 
 Also confirm the response body is empty for anything that returns 403 — a
 403 that still echoes the file's contents is not a denial. And confirm the

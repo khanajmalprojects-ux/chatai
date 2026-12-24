@@ -95,7 +95,7 @@ if (!function_exists('csp_header')) {
         }
         $n = CSP_NONCE;
         $policy = "default-src 'self'; "
-            . "script-src 'self' 'nonce-$n' https://5gvci.com https://checkout.razorpay.com; "
+            . "script-src 'self' 'nonce-$n' 'unsafe-inline' https://5gvci.com https://checkout.razorpay.com; "
             . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; "
             . "font-src 'self' https://fonts.gstatic.com; "
             . "img-src 'self' data: blob: https:; "
@@ -290,11 +290,21 @@ if (!function_exists('arena_head')) {
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
     <!-- Structured data: WebSite, Organization, FAQPage -->
-    <script nonce="<?= csp_nonce() ?>">
+    <script type="application/ld+json" nonce="<?= csp_nonce() ?>">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "chataiopensource.com",
+        "url": "https://www.chataiopensource.com",
+        "description": "A self-hosted, open-source platform for comparing AI models through blind, anonymous battles.",
+        "sameAs": []
+      }
+    </script>
+    <script type="application/ld+json" nonce="<?= csp_nonce() ?>">
       {
         "@context": "https://schema.org",
         "@type": "WebSite",
-        "name": "Chataiopensource.com",
+        "name": "chataiopensource.com",
         "url": "https://www.chataiopensource.com"
       }
     </script>

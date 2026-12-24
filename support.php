@@ -32,6 +32,23 @@ $pageDescription = 'How to support chataiopensource — one-time gifts and paid 
                 <h2>Signed in</h2>
                 <p>Signed in as <strong><?= arena_escape($authUser['email']) ?></strong>. Your premium status follows this account on every device.</p>
                 <button class="button" id="auth-signout">Sign out</button>
+            <button class="button button-danger" id="auth-delete" style="margin-left:0.5rem;">Delete account</button>
+            <script nonce="<?= csp_nonce() ?>">
+                document.getElementById('auth-delete').addEventListener('click', function () {
+                    if (!confirm('Delete your account and all associated data? This cannot be undone.')) return;
+                    fetch('api/auth.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'delete' })
+                    }).then(function (r) {
+                        return r.json().then(function (j) {
+                            if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete account.');
+                            return j;
+                        });
+                    }).then(function () { location.reload(); })
+                    .catch(function (err) { alert(err.message); });
+                });
+            </script>
                 <script nonce="<?= csp_nonce() ?>">
                     document.getElementById('auth-signout').addEventListener('click', function () {
                         fetch('api/auth.php', {
