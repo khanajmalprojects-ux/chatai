@@ -1,5 +1,0 @@
-User-agent: *
-Allow: /
-
-# SEO sitemap
-Sitemap: https://chataiopensource.com/sitemap.xml

@@ -1,4 +1,0 @@
-# Authorized Digital Sellers, Certified Ads.txt file for chataiopensource.com
-# See https://iabtechlab.com/ads-txt/
-
-monetag.com, <MONETAG_PUBLISHER_ID>, DIRECT, <MONETAG_CERT_ID>
