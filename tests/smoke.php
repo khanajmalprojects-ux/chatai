@@ -155,6 +155,9 @@ if ($schema !== false && class_exists('PDO') && in_array('sqlite', PDO::getAvail
     fwrite(STDERR, "FAIL: no sqlite PDO driver available to build the scratch database\n");
     exit(1);
 }
+// The built-in server opens its own connection per request. Release this
+// bootstrap handle before the parent process later removes the scratch file.
+$pdo = null;
 putenv('CHATAIOPS_DB_PATH=' . $tmpDb);
 
 $logPath = sys_get_temp_dir() . '/chatai-smoke-server-' . getmypid() . '.log';

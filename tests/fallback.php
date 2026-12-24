@@ -34,14 +34,17 @@ require_once $root . '/includes/db.php';
 require_once $root . '/includes/provider_health.php';
 
 register_shutdown_function(static function () use ($tmpDb): void {
-    foreach ($GLOBALS as $name => $value) {
+    foreach (array_keys($GLOBALS) as $name) {
+        $value = $GLOBALS[$name] ?? null;
         if ($value instanceof PDO || $value instanceof PDOStatement) {
             unset($GLOBALS[$name]);
         }
+        unset($value);
     }
     if (function_exists('db_close')) {
         db_close();
     }
+    gc_collect_cycles();
     foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm'] as $file) {
         if (is_file($file)) {
             @unlink($file);
