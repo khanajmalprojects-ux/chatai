@@ -10,29 +10,6 @@ arena_head(
     true
 );
 ?>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  "name": "chataiopensource.com",
-  "url": "https://www.chataiopensource.com",
-  "description": "A self-hosted, open-source platform for comparing AI models through blind, anonymous battles.",
-  "sameAs": []
-}
-</script>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": "chataiopensource.com",
-  "url": "https://www.chataiopensource.com",
-  "potentialAction": {
-    "@type": "SearchAction",
-    "target": "https://www.chataiopensource.com/search.php?q={search_string}",
-    "query-input": "required name=search_string"
-  }
-}
-</script>
 <?php
 arena_sidebar('how');
 ?>

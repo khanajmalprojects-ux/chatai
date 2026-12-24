@@ -188,6 +188,13 @@ if (php_sapi_name() === 'cli-server') {
     if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
         header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
     }
+    // Clean URL for the paid AI proxy: /v1/chat/completions -> api/proxy.php.
+    $proxyPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    $proxyPath = urldecode(is_string($proxyPath) ? $proxyPath : '/');
+    if ($proxyPath === '/v1/chat/completions' || $proxyPath === '/v1/chat/completions/') {
+        require __DIR__ . '/api/proxy.php';
+        return true;
+    }
     [$handled, $status, $message] = router_decide($_SERVER['REQUEST_URI'] ?? '/');
     if (!$handled) {
         // Static assets are served here instead of falling through, for one

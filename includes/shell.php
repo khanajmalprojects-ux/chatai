@@ -115,6 +115,29 @@ if (!function_exists('csp_header')) {
     }
 }
 
+if (!function_exists('agent_accepts_markdown')) {
+    /** True when the client explicitly asks for a Markdown representation. */
+    function agent_accepts_markdown(): bool
+    {
+        $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+        return str_contains($accept, 'text/markdown') || str_contains($accept, 'text/x-markdown');
+    }
+}
+
+if (!function_exists('arena_send_markdown')) {
+    /** Serve a Markdown representation and stop (for agent-friendly responses). */
+    function arena_send_markdown(string $markdown): void
+    {
+        if (!headers_sent()) {
+            header('Content-Type: text/markdown; charset=utf-8');
+            header('Vary: Accept');
+            header('Link: </llms.txt>; rel="describedby"; type="text/plain"');
+        }
+        echo $markdown;
+        exit;
+    }
+}
+
 if (!function_exists('arena_ad_tag')) {
     /**
      * The site-wide third-party ad tag.
@@ -225,6 +248,16 @@ if (!function_exists('arena_head')) {
     function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false, ?string $ogImage = null, ?string $canonicalOverride = null): void
     {
         csp_header();
+
+        // Content negotiation: serve a Markdown representation when an agent
+        // explicitly requests it (Accept: text/markdown). This cuts token cost
+        // dramatically versus HTML for agent consumers.
+        if (agent_accepts_markdown()) {
+            $mdPath = __DIR__ . '/../llms.txt';
+            if (is_file($mdPath)) {
+                arena_send_markdown(file_get_contents($mdPath));
+            }
+        }
         $extra = '';
         foreach ($scripts as $script) {
             if ($script === 'assets/app.js') {
@@ -238,6 +271,7 @@ if (!function_exists('arena_head')) {
         // page-level override would drop it.
         $extra .= '    <script src="' . arena_escape(arena_asset('assets/notify.js')) . '" defer></script>' . "\n    ";
         $extra .= '    <script src="' . arena_escape(arena_asset('assets/rewards.js')) . '" defer></script>' . "\n    ";
+        $extra .= '    <script src="' . arena_escape(arena_asset('assets/agent-ready.js')) . '" defer></script>' . "\n    ";
         // Shared battles are one person's conversation. Keep them out of
         // search indexes at the source, not via JS after the fact.
         $robots = $page === 'battle-share' ? '    <meta name="robots" content="noindex, nofollow">' . "\n" : '';
@@ -264,6 +298,84 @@ if (!function_exists('arena_head')) {
         // description, and the Open Graph / Twitter tags below.
         $escTitle = arena_escape($title);
         $escDescription = arena_escape($description);
+
+        // RFC 8288 Link headers: point agents at the site summary and, on the
+        // homepage, at the Markdown representation served for Accept: text/markdown.
+        $linkParts = ['<' . $siteRoot . '/llms.txt>; rel="describedby"; type="text/plain"'];
+        if ($reqPath === '/' || $reqPath === '/index.php') {
+            $linkParts[] = '<' . $siteRoot . '/index.php>; rel="alternate"; type="text/markdown"';
+        }
+        if (!headers_sent()) {
+            header('Link: ' . implode(', ', $linkParts));
+        }
+
+        // One @graph covers the business, the site and the web app so agents
+        // get a complete, linked entity description on every page.
+        $orgId = $siteRoot . '/#organization';
+        $siteId = $siteRoot . '/#website';
+        $appId = $siteRoot . '/#webapp';
+        $structuredLd = [
+            '@context' => 'https://schema.org',
+            '@graph' => [
+                [
+                    '@type' => 'Organization',
+                    '@id' => $orgId,
+                    'name' => 'chataiopensource.com',
+                    'url' => $siteRoot . '/',
+                    'logo' => $siteRoot . '/assets/favicon.svg',
+                    'description' => 'A self-hosted, open-source platform for comparing AI models through blind, anonymous battles.',
+                    'sameAs' => [
+                        'https://github.com/chataiopensource/chataiopensource',
+                    ],
+                    'contactPoint' => [
+                        [
+                            '@type' => 'ContactPoint',
+                            'contactType' => 'customer support',
+                            'email' => 'contact@chataiopensource.com',
+                            'url' => $siteRoot . '/contact.php',
+                        ],
+                    ],
+                ],
+                [
+                    '@type' => 'WebSite',
+                    '@id' => $siteId,
+                    'name' => 'chataiopensource.com',
+                    'url' => $siteRoot . '/',
+                    'publisher' => ['@id' => $orgId],
+                    'potentialAction' => [
+                        '@type' => 'SearchAction',
+                        'target' => [
+                            '@type' => 'EntryPoint',
+                            'urlTemplate' => $siteRoot . '/search.php?q={search_string}',
+                        ],
+                        'query-input' => 'required name=search_string',
+                    ],
+                ],
+                [
+                    '@type' => 'WebApplication',
+                    '@id' => $appId,
+                    'name' => 'chataiopensource',
+                    'url' => $siteRoot . '/',
+                    'applicationCategory' => 'DeveloperApplication',
+                    'operatingSystem' => 'Any web browser',
+                    'description' => 'Blind side-by-side comparison of AI models with community Elo ratings and leaderboards.',
+                    'isAccessibleForFree' => true,
+                    'offers' => [
+                        '@type' => 'Offer',
+                        'price' => '0',
+                        'priceCurrency' => 'USD',
+                    ],
+                    'publisher' => ['@id' => $orgId],
+                ],
+            ],
+        ];
+        $structuredOrg = ['@context' => 'https://schema.org'] + $structuredLd['@graph'][0];
+        $structuredSite = [
+            '@context' => 'https://schema.org',
+            '@graph' => [$structuredLd['@graph'][1], $structuredLd['@graph'][2]],
+        ];
+        $structuredOrgJson = json_encode($structuredOrg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
+        $structuredSiteJson = json_encode($structuredSite, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
         ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -291,25 +403,9 @@ if (!function_exists('arena_head')) {
     <meta name="twitter:description" content="<?= $escDescription ?>">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
-    <!-- Structured data: WebSite, Organization, FAQPage -->
-    <script type="application/ld+json" nonce="<?= csp_nonce() ?>">
-      {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "chataiopensource.com",
-        "url": "https://www.chataiopensource.com",
-        "description": "A self-hosted, open-source platform for comparing AI models through blind, anonymous battles.",
-        "sameAs": []
-      }
-    </script>
-    <script type="application/ld+json" nonce="<?= csp_nonce() ?>">
-      {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "chataiopensource.com",
-        "url": "https://www.chataiopensource.com"
-      }
-    </script>
+    <!-- Structured data: Organization, WebSite, WebApplication -->
+    <script type="application/ld+json" nonce="<?= csp_nonce() ?>"><?= $structuredOrgJson ?></script>
+    <script type="application/ld+json" nonce="<?= csp_nonce() ?>"><?= $structuredSiteJson ?></script>
     <script nonce="<?= csp_nonce() ?>">
         (() => {
             try {
@@ -502,6 +598,10 @@ if (!function_exists('arena_sidebar')) {
                     <svg aria-hidden="true"><use href="assets/icons.svg#icon-book"></use></svg>
                     <span>Terms</span>
                 </a>
+                <a class="sidebar-link<?= $active === 'contact' ? ' is-active' : '' ?>" href="contact.php"<?= $active === 'contact' ? ' aria-current="page"' : '' ?>>
+                    <svg aria-hidden="true"><use href="assets/icons.svg#icon-message"></use></svg>
+                    <span>Contact</span>
+                </a>
                 <button class="sidebar-link notify-toggle" id="notify-toggle" type="button" aria-label="Enable notifications">
                     <svg class="notify-bell" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6c0 3.5-1.5 5.5-2.5 6.5h17c-1-1-2.5-3-2.5-6.5a6 6 0 0 0-6-6Zm-2.5 14a2.5 2.5 0 0 0 5 0"/></svg>
                     <span class="notify-label">Enable notifications</span>
@@ -553,6 +653,7 @@ if (!function_exists('arena_foot')) {
             <div class="footer-section">
                 <p class="footer-title">chataiopensource.com</p>
                 <p>Open-source AI model comparison platform</p>
+                <p><a href="mailto:contact@chataiopensource.com">contact@chataiopensource.com</a></p>
             </div>
             <div class="footer-section">
                 <p class="footer-title">Legal</p>
@@ -575,6 +676,7 @@ if (!function_exists('arena_foot')) {
                 <p class="footer-title">Resources</p>
                 <nav class="footer-nav">
                     <a href="about.php">About</a>
+                    <a href="contact.php">Contact</a>
                     <a href="how-it-works.php">How it works</a>
                     <a href="faq.php">FAQ</a>
                 </nav>

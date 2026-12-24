@@ -252,7 +252,7 @@ if (!function_exists('arena_battle_page')) {
                         <p class="landing-copy"><?= $e($copy['lede']) ?></p>
                     </div>
 
-                    <form class="prompt-composer" id="prompt-form">
+                    <form class="prompt-composer" id="prompt-form" toolname="compare_models" tooldescription="Ask two anonymous AI models the same prompt and compare their answers">
                         <div class="composer-topline">
                             <label class="category-select<?= $copy['category_locked'] ? ' is-locked' : '' ?>" for="category-select">
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-sliders"></use></svg>
@@ -363,7 +363,7 @@ if (!function_exists('arena_battle_page')) {
                     <header class="battle-toolbar">
                         <div>
                             <span class="battle-kicker" id="battle-kicker"><?= $e($copy['kicker']) ?></span>
-                            <h1 id="battle-title">Anonymous battle</h1>
+                            <h2 id="battle-title">Anonymous battle</h2>
                         </div>
                         <div class="battle-toolbar-actions">
                             <span class="category-pill" id="battle-category"><?= $e(ucfirst($copy['category'])) ?></span>

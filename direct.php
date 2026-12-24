@@ -67,7 +67,7 @@ arena_sidebar('direct');
                     <header class="battle-toolbar">
                         <div>
                             <span class="battle-kicker">Direct chat</span>
-                            <h1 id="direct-heading">Model</h1>
+                            <h2 id="direct-heading">Model</h2>
                         </div>
                         <div class="battle-toolbar-actions">
                             <span class="category-pill">Unranked</span>

@@ -49,7 +49,7 @@ if (!hash_equals($expected, $signature)) {
 // ₹1 and receive the ₹100-tier unlimited code. Fetch the payment from
 // Razorpay and compare its amount to the stored order price.
 $storedOrder = db_row(
-    'SELECT order_id, amount_paise FROM payment_orders WHERE order_id = ? LIMIT 1',
+    'SELECT order_id, amount_paise, purpose, email FROM payment_orders WHERE order_id = ? LIMIT 1',
     [$orderId]
 );
 if ($storedOrder === null) {
@@ -94,22 +94,71 @@ if ((int) ($payment['amount'] ?? 0) !== (int) $storedOrder['amount_paise']) {
     json_error('Payment amount does not match the order.', 400);
 }
 
-// Issue the access code for this order (idempotent per order).
+// Issue the access code / monthly pass for this order (idempotent per order).
 $email = trim((string) ($data['email'] ?? ''));
 if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     json_error('A valid email is required to receive your code.', 400);
 }
-$issued = access_code_for_payment($orderId, $email);
-$code = $issued['code'];
+$orderEmail = trim((string) ($storedOrder['email'] ?? ''));
+if ($email === '' && $orderEmail !== '' && filter_var($orderEmail, FILTER_VALIDATE_EMAIL)) {
+    $email = $orderEmail;
+}
+$purpose = (string) ($storedOrder['purpose'] ?? 'donation');
 
-// Email the code when an address was provided.
+// --- Monthly plan -----------------------------------------------------------
+if ($purpose === 'monthly') {
+    require_once __DIR__ . '/../includes/auth.php';
+    $authUser = auth_user();
+    $userId   = $authUser !== null ? (int) $authUser['id'] : null;
+    $clientIp = client_ip();
+
+    $issued = monthly_pass_activate($orderId, $clientIp, $email, $userId);
+
+    // Email the confirmation when we have an address.
+    $emailed = false;
+    if ($issued['created'] && $email !== '') {
+        $expiryFormatted = gmdate('d M Y', strtotime($issued['expires_at']));
+        $emailed = mail_send(
+            $email,
+            'Your chataiopensource 1-Month Unlimited Pass is active',
+            '<p>Thanks for subscribing to the 1-Month Unlimited Pass!</p>'
+                . '<p>Your unlimited AI access is <strong>active now</strong> and expires on <strong>'
+                . htmlspecialchars($expiryFormatted) . '</strong>.</p>'
+                . '<p>Your access code (renew or redeem on another device):</p>'
+                . '<p style="font-size:22px;font-weight:bold">' . htmlspecialchars($issued['code']) . '</p>'
+                . '<p>Visit <a href="' . htmlspecialchars((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com')) . '/support.php">chataiopensource.com/support</a> to manage your access.</p>'
+        );
+    }
+
+    $expiryDisplay = gmdate('d M Y', strtotime($issued['expires_at']));
+    json_ok([
+        'order_id'   => $orderId,
+        'payment_id' => $paymentId,
+        'purpose'    => 'monthly',
+        'plan'       => 'monthly',
+        'active'     => true,
+        'expires_at' => $issued['expires_at'],
+        'expires_display' => $expiryDisplay,
+        'code'       => $issued['code'],
+        'emailed'    => $emailed,
+        'message'    => '🎉 Your 1-Month Unlimited Pass is active! Unlimited AI chats until ' . $expiryDisplay . '.',
+    ]);
+}
+
+// --- Lifetime Unlimited Pass or donation ------------------------------------
+$issued = access_code_for_payment($orderId, $email, $purpose === 'monthly');
+$code = $issued['code'];
+$product = $purpose === 'unlock' ? 'Unlimited Pass' : 'unlimited access';
+
+// Email the code when an address was provided. A webhook that already created
+// the code has also already emailed the stored address, so skip a duplicate.
 $emailed = false;
-if ($email !== '') {
+if ($email !== '' && ($issued['created'] || $orderEmail === '')) {
     $emailed = mail_send(
         $email,
-        'Your chataiopensource unlimited access code',
+        'Your chataiopensource ' . $product . ' code',
         '<p>Thanks for supporting chataiopensource!</p>'
-            . '<p>Your unlimited access code is:</p>'
+            . '<p>Your ' . htmlspecialchars($product) . ' code is:</p>'
             . '<p style="font-size:22px;font-weight:bold">' . htmlspecialchars($code) . '</p>'
             . '<p>Redeem it at <a href="' . htmlspecialchars((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com')) . '/support.php">chataiopensource.com/support</a> to unlock unlimited chats on your device.</p>'
     );
@@ -118,9 +167,10 @@ if ($email !== '') {
 json_ok([
     'order_id'   => $orderId,
     'payment_id' => $paymentId,
+    'purpose'    => $purpose,
     'code'       => $code,
     'emailed'    => $emailed,
     'message'    => $emailed
-        ? 'Payment verified. Your unlimited access code is below and has been emailed to you.'
-        : 'Payment verified. Your unlimited access code is below — save it somewhere safe.',
+        ? 'Payment verified. Your ' . $product . ' code is below and has been emailed to you.'
+        : 'Payment verified. Your ' . $product . ' code is below — save it somewhere safe.',
 ]);

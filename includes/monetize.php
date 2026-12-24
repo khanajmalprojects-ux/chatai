@@ -118,3 +118,117 @@ if (!function_exists('monetize_alt_urls')) {
         return $out;
     }
 }
+
+if (!function_exists('monetize_pass_price_paise')) {
+    /**
+     * Price of the lifetime Unlimited Pass in paise. Server-authoritative: the
+     * client cannot choose or lower this price. Default is ₹199.
+     */
+    function monetize_pass_price_paise(): int
+    {
+        require_once __DIR__ . '/env.php';
+        $raw = env('CHATAIOPS_PASS_PRICE_PAISE', '19900');
+        $price = is_numeric($raw) ? (int) $raw : 19900;
+        if ($price < 100) {
+            $price = 19900;
+        }
+        if ($price > 100000000) {
+            $price = 100000000;
+        }
+        return $price;
+    }
+}
+
+if (!function_exists('monetize_monthly_price_paise')) {
+    /**
+     * Price of the $1/month unlimited plan in paise. Server-authoritative.
+     * Default is ₹83 (~$1) per month.
+     */
+    function monetize_monthly_price_paise(): int
+    {
+        require_once __DIR__ . '/env.php';
+        $raw = env('CHATAIOPS_MONTHLY_PRICE_PAISE', '8300');
+        $price = is_numeric($raw) ? (int) $raw : 8300;
+        if ($price < 100) {
+            $price = 8300;
+        }
+        if ($price > 100000000) {
+            $price = 100000000;
+        }
+        return $price;
+    }
+}
+
+if (!function_exists('monetize_monthly_label')) {
+    function monetize_monthly_label(): string
+    {
+        require_once __DIR__ . '/env.php';
+        $label = trim((string) env('CHATAIOPS_MONTHLY_LABEL', '$1/month Unlimited'));
+        return $label !== '' ? $label : '$1/month Unlimited';
+    }
+}
+
+if (!function_exists('monetize_pass_label')) {
+    function monetize_pass_label(): string
+    {
+        require_once __DIR__ . '/env.php';
+        $label = trim((string) env('CHATAIOPS_PASS_LABEL', 'Unlimited Pass'));
+        return $label !== '' ? $label : 'Unlimited Pass';
+    }
+}
+
+if (!function_exists('monetize_format_paise')) {
+    /** Format paise as a short INR label, e.g. 19900 -> ₹199. */
+    function monetize_format_paise(int $paise): string
+    {
+        $rupees = $paise / 100;
+        $whole = abs($rupees - round($rupees)) < 0.005;
+        return '₹' . number_format($rupees, $whole ? 0 : 2);
+    }
+}
+
+if (!function_exists('monetize_monthly_price_paise')) {
+    /**
+     * Price of the $1/month unlimited plan in paise.
+     *
+     * Server-authoritative: the client cannot choose or lower this price.
+     * Default is ₹83 (~$1 USD at ~83 INR/USD). Configurable via
+     * CHATAIOPS_MONTHLY_PRICE_PAISE in .env.
+     *
+     * Minimum enforced: 100 paise (₹1). Maximum: ₹10,000.
+     */
+    function monetize_monthly_price_paise(): int
+    {
+        require_once __DIR__ . '/env.php';
+        $raw = env('CHATAIOPS_MONTHLY_PRICE_PAISE', '8300');
+        $price = is_numeric($raw) ? (int) $raw : 8300;
+        if ($price < 100) {
+            $price = 8300;
+        }
+        if ($price > 1000000) {
+            $price = 1000000;
+        }
+        return $price;
+    }
+}
+
+if (!function_exists('monetize_monthly_label')) {
+    function monetize_monthly_label(): string
+    {
+        require_once __DIR__ . '/env.php';
+        $label = trim((string) env('CHATAIOPS_MONTHLY_LABEL', '1-Month Unlimited Pass'));
+        return $label !== '' ? $label : '1-Month Unlimited Pass';
+    }
+}
+
+if (!function_exists('monetize_razorpay_ready')) {
+    /** True only when both Razorpay keys are configured. */
+    function monetize_razorpay_ready(): bool
+    {
+        require_once __DIR__ . '/env.php';
+        $id = trim((string) env('RAZORPAY_KEY_ID', ''));
+        $secret = trim((string) env('RAZORPAY_KEY_SECRET', ''));
+        return $id !== '' && $secret !== '';
+    }
+}
+

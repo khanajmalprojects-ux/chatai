@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/shell.php';
+require_once __DIR__ . '/includes/monetize.php';
 
 // Structured data (Schema.org) so search engines can understand the ratings
 // page. ItemList of the top models with their Elo ratings; the actual roster is
@@ -115,6 +116,21 @@ arena_sidebar('leaderboard');
                             <small>across all models</small>
                         </div>
                     </section>
+
+                    <?php if (monetize_donate_url() !== '' || monetize_upi_id() !== ''): ?>
+                    <section class="content-section supporter-cta">
+                        <h2><svg aria-hidden="true"><use href="assets/icons.svg#icon-heart"></use></svg>Keep the arena free</h2>
+                        <p>The leaderboard is community-run and open source. A one-time gift keeps it online and ad-light.</p>
+                        <div class="supporter-actions">
+                            <?php if (monetize_donate_url() !== ''): ?>
+                                <a class="button button-primary" href="<?= arena_escape(monetize_donate_url()) ?>" target="_blank" rel="noopener">Donate</a>
+                            <?php endif; ?>
+                            <?php if (monetize_upi_id() !== ''): ?>
+                                <a class="button button-secondary" href="<?= arena_escape(monetize_upi_deep_link()) ?>" target="_blank" rel="noopener">Pay via UPI</a>
+                            <?php endif; ?>
+                        </div>
+                    </section>
+                    <?php endif; ?>
 
                     <section class="leaderboard-card" aria-label="Model ratings">
                         <div class="leaderboard-toolbar">

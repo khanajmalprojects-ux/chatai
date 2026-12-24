@@ -143,6 +143,11 @@ ErrorDocument 404 /404.html
     # Dot-directories (.git, .claude, .superpowers, ...). Keep /.well-known
     # available for domain verification.
     RewriteRule (^|/)\.(?!well-known/) - [R=404,L]
+    # Paid AI proxy (OpenAI-compatible): /v1/chat/completions -> api/proxy.php.
+    # Pass the Authorization header through to PHP on CGI/FastCGI setups too.
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteRule ^v1/chat/completions/?$ api/proxy.php [L,QSA]
     # Clean URLs: serve /about from about.php when no file or directory
     # matches. Existing files (index.php, assets/, api/) are never touched.
     RewriteCond %{REQUEST_FILENAME} !-f

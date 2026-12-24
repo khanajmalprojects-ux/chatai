@@ -12,6 +12,7 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/monetize.php';
 
 require_method('POST');
 require_proxy();
@@ -28,16 +29,30 @@ if (!rate_limit('razorpay_order_' . client_ip(), 20, 60)) {
 
 $data = request_json();
 
-$amount = $data['amount'] ?? null;
-if (!is_int($amount) && !(is_string($amount) && preg_match('/^\d+$/', $amount))) {
-    json_error('amount must be a positive integer in paise.', 400);
+$purpose = strtolower(trim((string) ($data['purpose'] ?? 'donation')));
+if (!in_array($purpose, ['donation', 'unlock', 'monthly'], true)) {
+    json_error('Unknown order purpose.', 400);
 }
-$amount = (int) $amount;
-if ($amount < 100) {
-    json_error('amount must be at least 100 paise (₹1).', 400);
-}
-if ($amount > 10000000000) {
-    json_error('amount is too large.', 400);
+
+if ($purpose === 'unlock') {
+    // Fixed-price product: the server sets the amount so the client cannot
+    // buy the Unlimited Pass for less than the configured price.
+    $amount = monetize_pass_price_paise();
+} elseif ($purpose === 'monthly') {
+    // $1/month plan: server-authoritative price. Client cannot supply amount.
+    $amount = monetize_monthly_price_paise();
+} else {
+    $amount = $data['amount'] ?? null;
+    if (!is_int($amount) && !(is_string($amount) && preg_match('/^\d+$/', $amount))) {
+        json_error('amount must be a positive integer in paise.', 400);
+    }
+    $amount = (int) $amount;
+    if ($amount < 100) {
+        json_error('amount must be at least 100 paise (₹1).', 400);
+    }
+    if ($amount > 10000000000) {
+        json_error('amount is too large.', 400);
+    }
 }
 
 $currency = strtoupper(trim((string) ($data['currency'] ?? 'INR')));
@@ -50,7 +65,12 @@ if ($currency !== 'INR') {
 
 $receipt = clean_text((string) ($data['receipt'] ?? ''), 40);
 if ($receipt === '') {
-    $receipt = 'donate_' . gmdate('YmdHis') . '_' . bin2hex(random_bytes(3));
+    $prefix = match ($purpose) {
+        'unlock'  => 'unlock_',
+        'monthly' => 'monthly_',
+        default   => 'donate_',
+    };
+    $receipt = $prefix . gmdate('YmdHis') . '_' . bin2hex(random_bytes(3));
 }
 
 $email = trim((string) ($data['email'] ?? ''));
@@ -98,10 +118,11 @@ if (!is_array($order) || empty($order['id']) || !isset($order['amount'])) {
 // creation — the client still gets the order to complete checkout.
 try {
     db_exec(
-        'INSERT OR IGNORE INTO payment_orders (order_id, purpose, amount_paise, receipt, email) VALUES (?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO payment_orders (order_id, purpose, plan_type, amount_paise, receipt, email) VALUES (?, ?, ?, ?, ?, ?)',
         [
             (string) $order['id'],
-            'donation',
+            $purpose,
+            $purpose === 'monthly' ? 'monthly' : 'lifetime',
             (int) $order['amount'],
             $receipt,
             $email !== '' ? $email : null,
@@ -115,7 +136,13 @@ try {
 }
 
 json_ok([
-    'order_id' => (string) $order['id'],
-    'amount'   => (int) $order['amount'],
-    'currency' => (string) ($order['currency'] ?? $currency),
+    'order_id'    => (string) $order['id'],
+    'amount'      => (int) $order['amount'],
+    'currency'    => (string) ($order['currency'] ?? $currency),
+    'purpose'     => $purpose,
+    'description' => match ($purpose) {
+        'monthly' => '1-Month Unlimited Pass · unlimited AI chats for 30 days',
+        'unlock'  => 'Lifetime Unlimited Pass · unlimited chats forever',
+        default   => 'Donation · thank you!',
+    },
 ]);

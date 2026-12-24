@@ -3,5 +3,6 @@ Allow: /
 Disallow: /api/
 Disallow: /admin.php
 Disallow: /uploads/
+Content-Signal: search=yes, ai-train=no
 
 Sitemap: https://chataiopensource.com/sitemap.xml

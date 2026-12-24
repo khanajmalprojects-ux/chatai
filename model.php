@@ -12,7 +12,8 @@ if ($modelId !== null) {
         $stmt = $pdo->prepare(
             'SELECT id, name, provider, org, license, params, context_length, release_date,
                     elo_rating, bt_rating, wins, losses, ties,
-                    input_price_per_1M, output_price_per_1M
+                    input_price_per_1M, output_price_per_1M,
+                    affiliate_url, sponsored
                FROM models WHERE id = :id LIMIT 1'
         );
         $stmt->execute([':id' => $modelId]);
@@ -59,6 +60,8 @@ if ($modelId !== null) {
                 'price_in' => $pIn,
                 'price_out' => $pOut,
                 'initials' => $initials !== '' ? $initials : '?',
+                'affiliate_url' => $m['affiliate_url'] !== null ? (string) $m['affiliate_url'] : '',
+                'sponsored' => (int) $m['sponsored'] === 1,
             ];
         }
     } catch (Throwable $e) {
@@ -164,6 +167,15 @@ $valueTxt = $serverModel !== null && $serverModel['value'] !== null
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-scale"></use></svg>
                                 Compare
                             </button>
+                            <?php if (!empty($serverModel['affiliate_url'])): ?>
+                                <a class="button button-secondary" href="<?= arena_escape($serverModel['affiliate_url']) ?>" target="_blank" rel="noopener sponsored">
+                                    <svg aria-hidden="true"><use href="assets/icons.svg#icon-external"></use></svg>
+                                    Try on <?= arena_escape($serverModel['provider']) ?>
+                                </a>
+                            <?php endif; ?>
+                            <?php if (!empty($serverModel['sponsored'])): ?>
+                                <span class="sponsored-badge" title="Sponsored placement">Sponsored</span>
+                            <?php endif; ?>
                         </div>
                     </section>
 

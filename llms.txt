@@ -1,0 +1,53 @@
+# chataiopensource.com
+
+A self-hosted, open-source platform for comparing AI models through blind, anonymous battles. Users prompt two anonymous models side-by-side, vote for the better response, and identities are revealed after voting. Elo and Bradley-Terry ratings power the public leaderboard.
+
+## Key Pages
+
+- https://www.chataiopensource.com/ — Battle Mode (homepage): start a blind two-model comparison
+- https://www.chataiopensource.com/leaderboard.php — Global and per-arena model rankings with Elo + Bradley-Terry ratings
+- https://www.chataiopensource.com/model.php — Model detail pages with stats and recent battles
+- https://www.chataiopensource.com/direct.php — Direct chat with a single named model
+- https://www.chataiopensource.com/workspace.php — Persistent multi-model chat with threads
+- https://www.chataiopensource.com/sandbox.php — Coding sandbox with file storage and votes
+- https://www.chataiopensource.com/contact.php — Contact details (email, phone, address)
+- https://www.chataiopensource.com/about.php — About the project
+- https://www.chataiopensource.com/faq.php — Frequently asked questions
+- https://www.chataiopensource.com/privacy.php — Privacy policy
+- https://www.chataiopensource.com/terms.php — Terms of service
+- https://www.chataiopensource.com/support.php — Donations and supporter program
+- https://www.chataiopensource.com/api/health.php — Health check endpoint (DB read + write probe)
+
+## Arenas
+
+Text, Code, WebDev, Copilot, Vision, Search, Document, Image, Image Edit, Video, Agent, Audio
+
+## API Endpoints (JSON)
+
+- /api/chat.php — Stream a model response (SSE supported)
+- /api/vote.php — Record a vote, update Elo + Bradley-Terry
+- /api/reveal.php — Reveal model identities after a vote
+- /api/leaderboard.php — Ratings, confidence intervals, filters
+- /api/models.php — Model list and metadata
+- /api/auth.php — Register / login / logout
+- /api/threads.php — Workspace threads CRUD
+- /api/sandbox.php — Sandbox sessions, files, votes
+- /api/create-order.php — Razorpay order creation
+- /api/donation_webhook.php — Razorpay webhook (HMAC-SHA256 verified)
+- /api/redeem.php — Access-code redemption
+- /api/upload.php — Image uploads (content-addressed)
+- /api/health.php — Database health probe
+- /api/proxy.php (also /v1/chat/completions) — OpenAI-compatible AI proxy for paid monthly pass holders; send `Authorization: Bearer <pass code>`
+
+## Monthly Pass
+
+A $1 (₹83) monthly pass gives unlimited web chats and unlimited AI proxy requests for 30 days. Buy it at /support.php, then redeem the access code there to activate the pass. Use the same code as the Bearer key for the AI proxy.
+
+## MCP
+
+- Server Card: https://www.chataiopensource.com/.well-known/mcp/server-card.json
+- WebMCP tools registered on page load: start_battle, vote_battle, get_leaderboard, get_model
+
+## Structured Data
+
+JSON-LD Organization, WebSite, and WebApplication nodes are embedded in every page head.

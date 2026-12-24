@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/env.php';
+require_once __DIR__ . '/usage.php';
 
 if (!function_exists('auth_session_start')) {
     function auth_session_start(): void
@@ -154,20 +155,43 @@ if (!function_exists('auth_user_redeem_code')) {
         if ($code === '') {
             return ['ok' => false, 'error' => 'Enter your access code.'];
         }
-        $row = db_row('SELECT id, status, user_id FROM access_codes WHERE code = ?', [$code]);
+        $row = db_row('SELECT id, status, user_id, activated_ip_hash, plan_type, expires_at FROM access_codes WHERE code = ?', [$code]);
         if ($row === null) {
             return ['ok' => false, 'error' => 'That code is not valid.'];
         }
+        $isMonthly = (string) ($row['plan_type'] ?? 'lifetime') === 'monthly';
         if ($row['status'] === 'activated') {
             if ((int) $row['user_id'] === $userId) {
-                return ['ok' => true]; // idempotent
+                if (access_pass_active($row)) {
+                    return ['ok' => true]; // idempotent
+                }
+                return ['ok' => false, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+            }
+            // A monthly pass not yet bound to any account can be attached to
+            // this account (e.g. bought on another device).
+            if ($isMonthly && ((int) ($row['user_id'] ?? 0)) === 0) {
+                if (!access_pass_active($row)) {
+                    return ['ok' => false, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+                }
+                db_exec('UPDATE access_codes SET user_id = ? WHERE id = ?', [$userId, (int) $row['id']]);
+                return ['ok' => true];
             }
             return ['ok' => false, 'error' => 'That code has already been used.'];
         }
-        db_exec(
-            'UPDATE access_codes SET status = \'activated\', user_id = ?, activated_at = CURRENT_TIMESTAMP WHERE id = ?',
-            [$userId, (int) $row['id']]
-        );
+        if ($isMonthly) {
+            db_exec(
+                "UPDATE access_codes
+                    SET status = 'activated', user_id = ?, activated_at = CURRENT_TIMESTAMP,
+                        expires_at = COALESCE(expires_at, datetime('now', ?))
+                  WHERE id = ?",
+                [$userId, '+' . access_pass_days() . ' days', (int) $row['id']]
+            );
+        } else {
+            db_exec(
+                'UPDATE access_codes SET status = \'activated\', user_id = ?, activated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [$userId, (int) $row['id']]
+            );
+        }
         return ['ok' => true];
     }
 }

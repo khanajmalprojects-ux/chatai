@@ -73,7 +73,7 @@ arena_sidebar('compare');
                     <header class="battle-toolbar">
                         <div>
                             <span class="battle-kicker">Named comparison</span>
-                            <h1><span id="compare-title-a">Model A</span> <span aria-hidden="true">×</span> <span id="compare-title-b">Model B</span></h1>
+                            <h2><span id="compare-title-a">Model A</span> <span aria-hidden="true">×</span> <span id="compare-title-b">Model B</span></h2>
                         </div>
                         <div class="battle-toolbar-actions">
                             <span class="category-pill">Unranked</span>

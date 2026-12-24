@@ -6,11 +6,15 @@
     if (!form) {
         return;
     }
-    var btn = form.querySelector('[data-razorpay-btn]');
+    var buttons = form.querySelectorAll('[data-razorpay-btn]');
     var result = document.getElementById('razorpay-result');
-    if (!btn || !result) {
+    if (!buttons.length || !result) {
         return;
     }
+    var lastButton = buttons[0];
+    buttons.forEach(function (b) {
+        b.addEventListener('click', function () { lastButton = b; });
+    });
 
     var keyId = window.__RAZORPAY_KEY_ID || '';
     if (!keyId) {
@@ -35,11 +39,15 @@
         });
     }
 
-    function createOrder(amount, email) {
+    function createOrder(amount, email, purpose) {
+        var payload = { purpose: purpose || 'donation', email: email || '' };
+        if (payload.purpose === 'donation') {
+            payload.amount = amount;
+        }
         return fetch('api/create-order.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount: amount, email: email || '' })
+            body: JSON.stringify(payload)
         }).then(function (r) {
             return r.json().then(function (j) {
                 if (!r.ok || !j.ok) {
@@ -69,9 +77,53 @@
         result.hidden = false;
         result.replaceChildren();
 
+        var isMonthly = j.purpose === 'monthly' || j.plan === 'monthly';
+
         var msg = document.createElement('p');
         msg.textContent = j.message || 'Payment verified. Thank you!';
+        msg.className = 'razorpay-success-msg';
 
+        if (isMonthly) {
+            // Monthly plan: access is already active, show expiry prominently.
+            var activeBadge = document.createElement('div');
+            activeBadge.className = 'pass-active-badge';
+            activeBadge.innerHTML = '✓ 1-Month Unlimited Pass is <strong>active</strong>';
+
+            var expiryNote = document.createElement('p');
+            expiryNote.className = 'pass-expiry-note';
+            expiryNote.textContent = j.expires_display
+                ? 'Valid until ' + j.expires_display + '. No action needed — you can chat immediately.'
+                : 'Your unlimited access is active now.';
+
+            var box = document.createElement('div');
+            box.className = 'access-code-box';
+            var title = document.createElement('strong');
+            title.textContent = 'Save this code — use it to activate on another device';
+            var codeDiv = document.createElement('div');
+            codeDiv.className = 'access-code';
+            codeDiv.id = 'access-code';
+            codeDiv.textContent = String(j.code || '');
+            var copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'button button-secondary';
+            copyBtn.id = 'copy-code';
+            copyBtn.textContent = 'Copy';
+            box.append(title, codeDiv, copyBtn);
+
+            result.append(msg, activeBadge, expiryNote, box);
+            form.hidden = true;
+            copyBtn.addEventListener('click', function () {
+                var range = document.createRange();
+                range.selectNodeContents(codeDiv);
+                var sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                copyBtn.textContent = 'Copied';
+            });
+            return;
+        }
+
+        // Lifetime pass / donation: show code with redeem instructions.
         var box = document.createElement('div');
         box.className = 'access-code-box';
         var title = document.createElement('strong');
@@ -109,32 +161,46 @@
         emailInput.value = '';
     }
 
-    var defaultLabel = btn.textContent;
+    function resetButtons() {
+        buttons.forEach(function (b) {
+            b.disabled = false;
+            if (!b.getAttribute('data-label')) {
+                b.setAttribute('data-label', b.textContent);
+            }
+            b.textContent = b.getAttribute('data-label');
+        });
+    }
 
     form.addEventListener('submit', function (e) {
         e.preventDefault();
+        var submitter = e.submitter || lastButton || buttons[0];
         var email = (emailInput.value || '').trim();
         if (!email) {
             emailInput.focus();
             return;
         }
-        var amount = parseInt(btn.getAttribute('data-amount'), 10);
-        if (isNaN(amount) || amount < 100) {
+        var purpose = submitter.getAttribute('data-purpose') || 'donation';
+        var amount = parseInt(submitter.getAttribute('data-amount'), 10);
+        if (purpose === 'donation' && (isNaN(amount) || amount < 100)) {
             amount = 10000; // default ₹100
         }
 
-        btn.disabled = true;
-        btn.textContent = 'Starting…';
+        buttons.forEach(function (b) { b.disabled = true; });
+        submitter.textContent = 'Starting…';
 
         loadCheckout()
-            .then(function () { return createOrder(amount, email); })
+            .then(function () { return createOrder(amount, email, purpose); })
             .then(function (order) {
                 var rzp = new Razorpay({
                     key: keyId,
                     amount: order.amount,
                     currency: order.currency || 'INR',
                     name: 'chataiopensource',
-                    description: 'Donation · unlimited access code',
+                    description: order.description || (purpose === 'monthly'
+                        ? '1-Month Unlimited Pass · 30 days unlimited AI'
+                        : purpose === 'unlock'
+                            ? 'Unlimited Pass · unlimited chats forever'
+                            : 'Donation · unlimited access code'),
                     order_id: order.order_id,
                     prefill: { email: email },
                     handler: function (res) {
@@ -146,14 +212,12 @@
                         }).then(showSuccess).catch(function (e) {
                             alert('Payment received, but code delivery failed: ' + e.message);
                             form.hidden = false;
-                            btn.disabled = false;
-                            btn.textContent = defaultLabel;
+                            resetButtons();
                         });
                     },
                     modal: {
                         ondismiss: function () {
-                            btn.disabled = false;
-                            btn.textContent = defaultLabel;
+                            resetButtons();
                         }
                     }
                 });
@@ -161,8 +225,7 @@
             })
             .catch(function (e) {
                 alert(e.message);
-                btn.disabled = false;
-                btn.textContent = defaultLabel;
+                resetButtons();
             });
     });
 })();

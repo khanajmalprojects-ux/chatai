@@ -1,0 +1,72 @@
+{
+  "name": "chataiopensource-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for chataiopensource.com AI model comparison platform. Enables in-browser agents to start battles, vote, and query the leaderboard.",
+  "endpoint": "https://www.chataiopensource.com/mcp",
+  "protocolVersion": "2024-11-05",
+  "capabilities": {
+    "tools": {
+      "listChanged": true
+    },
+    "resources": {
+      "subscribe": false,
+      "listChanged": false
+    },
+    "prompts": {
+      "listChanged": false
+    }
+  },
+  "tools": [
+    {
+      "name": "start_battle",
+      "description": "Start a blind AI model comparison battle with a prompt. Returns two anonymous model responses.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": { "type": "string", "description": "The prompt to send to two anonymous models" },
+          "arena": { "type": "string", "enum": ["text","code","webdev","vision","search","document","image","video","agent"], "default": "text" },
+          "category": { "type": "string", "default": "overall" }
+        },
+        "required": ["prompt"]
+      }
+    },
+    {
+      "name": "vote_battle",
+      "description": "Vote on a completed battle turn to update model Elo ratings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "battle_id": { "type": "string", "description": "The battle ID returned from start_battle" },
+          "winner": { "type": "string", "enum": ["a","b","tie","both_bad"], "description": "Which side won: a, b, tie, or both_bad" }
+        },
+        "required": ["battle_id", "winner"]
+      }
+    },
+    {
+      "name": "get_leaderboard",
+      "description": "Get the current model leaderboard with Elo and Bradley-Terry ratings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "arena": { "type": "string", "default": "overall" },
+          "limit": { "type": "integer", "default": 20 }
+        }
+      }
+    },
+    {
+      "name": "get_model",
+      "description": "Get details for a specific model by slug.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slug": { "type": "string", "description": "The model slug (e.g. meta-llama/llama-3-8b-instruct)" }
+        },
+        "required": ["slug"]
+      }
+    }
+  ],
+  "contact": {
+    "email": "hello@chataiopensource.com",
+    "url": "https://www.chataiopensource.com/contact.php"
+  }
+}

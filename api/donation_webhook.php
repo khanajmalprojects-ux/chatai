@@ -33,6 +33,9 @@ require_once __DIR__ . '/../includes/env.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/funding.php';
+require_once __DIR__ . '/../includes/usage.php';
+require_once __DIR__ . '/../includes/monetize.php';
+require_once __DIR__ . '/../includes/mail.php';
 
 // Webhooks are POST-only; anything else gets 405 so clients stop probing.
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
@@ -167,6 +170,68 @@ if ($paymentId === '') {
 // orders and non-donation purposes are skipped.
 $classification = funding_classify_payment($entity);
 if ($classification['action'] !== 'record') {
+    // Paid Unlimited Pass orders are fulfilled here too, so a customer who
+    // closes the browser before verify-payment still receives a code.
+    $maybeOrder = $classification['order'] ?? null;
+    if (is_array($maybeOrder) && in_array((string) ($maybeOrder['purpose'] ?? ''), ['unlock', 'monthly'], true)) {
+        $orderPurpose  = (string) ($maybeOrder['purpose'] ?? 'unlock');
+        $unlockOrderId = trim((string) ($maybeOrder['order_id'] ?? ''));
+        if ($unlockOrderId !== '') {
+            $unlockEmail = trim((string) ($maybeOrder['email'] ?? ''));
+            if ($unlockEmail === '' && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $unlockEmail = $email;
+            }
+
+            if ($orderPurpose === 'monthly') {
+                // Monthly plan: create the pass with a 30-day expiry. The client
+                // IP is not available from a webhook, so the code stays unowned
+                // until the buyer redeems it on /support.php or verify-payment
+                // binds it to the paying browser.
+                $issued = monthly_pass_activate($unlockOrderId, '0.0.0.0', $unlockEmail, null);
+                $emailed = false;
+                if ($issued['created'] && $unlockEmail !== '' && !empty($issued['expires_at'])) {
+                    $expiryFormatted = gmdate('d M Y', strtotime((string) $issued['expires_at']));
+                    $emailed = mail_send(
+                        $unlockEmail,
+                        'Your chataiopensource 1-Month Unlimited Pass',
+                        '<p>Thanks for buying the 1-Month Unlimited Pass!</p>'
+                            . '<p>Your pass is valid for 30 days and expires on <strong>' . htmlspecialchars($expiryFormatted) . '</strong>.</p>'
+                            . '<p>Your code (redeem it to activate your device or account, and use it as your AI API key):</p>'
+                            . '<p style="font-size:22px;font-weight:bold">' . htmlspecialchars($issued['code']) . '</p>'
+                            . '<p>Visit <a href="' . htmlspecialchars((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com')) . '/support.php">chataiopensource.com/support</a> to manage your access.</p>'
+                    );
+                }
+                json_response([
+                    'ok'       => true,
+                    'monthly'  => true,
+                    'order_id' => $unlockOrderId,
+                    'code'     => $issued['code'],
+                    'emailed'  => $emailed,
+                ]);
+            }
+
+            // Lifetime Unlimited Pass
+            $issued = access_code_for_payment($unlockOrderId, $unlockEmail);
+            $emailed = false;
+            if ($issued['created'] && $unlockEmail !== '') {
+                $emailed = mail_send(
+                    $unlockEmail,
+                    'Your chataiopensource Unlimited Pass code',
+                    '<p>Thanks for buying the Unlimited Pass!</p>'
+                        . '<p>Your code is:</p>'
+                        . '<p style="font-size:22px;font-weight:bold">' . htmlspecialchars($issued['code']) . '</p>'
+                        . '<p>Redeem it at <a href="' . htmlspecialchars((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com')) . '/support.php">chataiopensource.com/support</a> to unlock unlimited chats.</p>'
+                );
+            }
+            json_response([
+                'ok'       => true,
+                'unlock'   => true,
+                'order_id' => $unlockOrderId,
+                'code'     => $issued['code'],
+                'emailed'  => $emailed,
+            ]);
+        }
+    }
     json_response(['ok' => true, 'ignored' => true]);
 }
 $order = $classification['order'];

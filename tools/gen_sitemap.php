@@ -48,6 +48,7 @@ $static = [
     ['path' => 'faq.php', 'priority' => '0.6'],
     ['path' => 'blog.php', 'priority' => '0.6'],
     ['path' => 'about.php', 'priority' => '0.5'],
+    ['path' => 'contact.php', 'priority' => '0.5'],
     ['path' => 'support.php', 'priority' => '0.5'],
     ['path' => 'supporters.php', 'priority' => '0.4'],
     ['path' => 'privacy.php', 'priority' => '0.3'],
@@ -81,14 +82,18 @@ $out[] = '<!-- must never be crawled. Model pages are included only when they ha
 $out[] = '<!-- at least ' . (int) $minVotes . ' votes. -->';
 $out[] = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 
+$today = date('Y-m-d');
 foreach ($static as $page) {
     $loc = $siteRoot . '/' . $page['path'];
-    $out[] = '  <url><loc>' . htmlspecialchars($loc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</loc><priority>' . htmlspecialchars($page['priority'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</priority></url>';
+    $file = __DIR__ . '/../' . $page['path'];
+    $mtime = is_file($file) ? (int) filemtime($file) : 0;
+    $lastmod = $mtime > 0 ? date('Y-m-d', $mtime) : $today;
+    $out[] = '  <url><loc>' . htmlspecialchars($loc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</loc><lastmod>' . $lastmod . '</lastmod><priority>' . htmlspecialchars($page['priority'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</priority></url>';
 }
 
 foreach ($models as $m) {
     $loc = $siteRoot . '/model.php?id=' . (int) $m['id'];
-    $out[] = '  <url><loc>' . htmlspecialchars($loc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</loc><priority>0.5</priority></url>';
+    $out[] = '  <url><loc>' . htmlspecialchars($loc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</loc><lastmod>' . $today . '</lastmod><priority>0.5</priority></url>';
 }
 
 $out[] = '</urlset>';
