@@ -123,6 +123,9 @@
             body.replaceChildren();
             const node = document.createElement('div');
             node.className = 'response-stream-text';
+            node.setAttribute('role', 'region');
+            node.setAttribute('aria-live', 'polite');
+            node.setAttribute('aria-label', 'Streaming response');
             body.appendChild(node);
         }
         const node = body.firstElementChild;
@@ -753,7 +756,10 @@
     const showBattle = () => {
         if (els.battleLanding) els.battleLanding.hidden = true;
         if (els.battleWorkspace) els.battleWorkspace.hidden = false;
-        if (els.battleStatus) els.battleStatus.hidden = false;
+        if (els.battleStatus) {
+            els.battleStatus.hidden = false;
+            els.battleStatus.setAttribute('aria-live', 'polite');
+        }
         // Collapse the hero + suggestions so the comparison cards sit above
         // the fold. The landing section is hidden entirely, but the class is
         // kept so that if the landing is ever shown again (e.g. after a new

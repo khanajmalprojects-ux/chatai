@@ -222,7 +222,7 @@ if (!function_exists('arena_head')) {
      *                           arena_ad_deferred(): never set this on a page that
      *                           renders a model response.
      */
-    function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false, ?string $ogImage = null): void
+    function arena_head(string $title, string $description, string $bodyClass = 'page-battle', array $scripts = ['assets/app.js'], string $page = 'battle', string $arena = '', bool $ads = false, ?string $ogImage = null, ?string $canonicalOverride = null): void
     {
         csp_header();
         $extra = '';
@@ -250,14 +250,16 @@ if (!function_exists('arena_head')) {
         // trailing slash is stripped (except on the root) so a page has one
         // canonical address regardless of how it was linked. Share pages are
         // noindexed and their queries are ignored, so they canonicalize to the
-        // bare battle route.
+        // bare battle route. $canonicalOverride lets a page that owns a stable
+        // address (e.g. a model page keyed by slug) pin its own canonical
+        // instead of inheriting whatever query string the visitor used.
         $reqPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
         $reqPath = urldecode(is_string($reqPath) ? $reqPath : '/');
         if ($reqPath !== '/' && str_ends_with($reqPath, '/')) {
             $reqPath = rtrim($reqPath, '/');
         }
         $siteRoot = rtrim((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com'), '/');
-        $canonical = $siteRoot . ($reqPath === '' ? '/' : $reqPath);
+        $canonical = $canonicalOverride ?? $siteRoot . ($reqPath === '' ? '/' : $reqPath);
         // One escaped copy each: the same strings feed <title>, the meta
         // description, and the Open Graph / Twitter tags below.
         $escTitle = arena_escape($title);
