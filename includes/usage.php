@@ -2,12 +2,13 @@
 declare(strict_types=1);
 
 /**
- * Free-chat usage gate + paid monthly unlimited plans + API proxy pass checks.
+ * Free-chat usage gate + $1 thank-you donation passes + API proxy pass checks.
  *
  * Free visitors get a per-IP cap of model chats (default 55). Paid access
- * codes lift the cap. Monthly passes (plan_type = 'monthly') carry an
+ * codes lift the cap. Donation passes (plan_type = 'monthly') carry an
  * expires_at timestamp (default 30 days) and also authenticate the OpenAI-
  * compatible AI proxy in api/proxy.php. Legacy lifetime codes have no expiry.
+ * Donations are non-refundable thank-you gifts, not service purchases.
  */
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/env.php';
@@ -120,23 +121,6 @@ if (!function_exists('usage_premium_info')) {
         if ($monthly !== null) {
             return ['premium' => true, 'plan' => 'monthly', 'expires_at' => $monthly];
         }
-        if ($userId !== null) {
-            // Order-based subscriptions (20261225_subscriptions) grant the
-            // account unlimited access until expires_at.
-            try {
-                $sub = db_row(
-                    "SELECT expires_at FROM subscriptions
-                      WHERE user_id = ? AND status = 'active' AND expires_at > CURRENT_TIMESTAMP
-                      ORDER BY expires_at DESC LIMIT 1",
-                    [$userId]
-                );
-                if ($sub !== null) {
-                    return ['premium' => true, 'plan' => 'monthly', 'expires_at' => (string) $sub['expires_at']];
-                }
-            } catch (Throwable $e) {
-                // Table may not exist before migrations run; ignore.
-            }
-        }
         // An active monthly row with no expiry should not happen, but if one
         // exists treat it as active rather than locking a payer out.
         foreach ($rows as $row) {
@@ -237,13 +221,13 @@ if (!function_exists('access_code_redeem')) {
                 if (access_pass_active($row)) {
                     return ['ok' => true]; // idempotent
                 }
-                return ['ok' => false, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+                return ['ok' => false, 'error' => 'This thank-you gift has expired. Donate $1 again to continue.'];
             }
             $unowned = ($row['activated_ip_hash'] === null || $row['activated_ip_hash'] === '')
                 && ((int) ($row['user_id'] ?? 0)) === 0;
             if ($isMonthly && $unowned) {
                 if (!access_pass_active($row)) {
-                    return ['ok' => false, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+                    return ['ok' => false, 'error' => 'This thank-you gift has expired. Donate $1 again to continue.'];
                 }
                 db_exec('UPDATE access_codes SET activated_ip_hash = ? WHERE id = ?', [$hash, (int) $row['id']]);
                 return ['ok' => true];
@@ -392,17 +376,17 @@ if (!function_exists('access_pass_check')) {
     function access_pass_check(array $row): array
     {
         if ((string) ($row['plan_type'] ?? '') !== 'monthly') {
-            return ['ok' => false, 'status' => 403, 'error' => 'This code is not a monthly API pass.'];
+            return ['ok' => false, 'status' => 403, 'error' => 'This code is not an AI proxy access code.'];
         }
         if ((string) ($row['status'] ?? '') !== 'activated') {
-            return ['ok' => false, 'status' => 403, 'error' => 'Redeem your pass on the support page first, then use the same code as your API key.'];
+            return ['ok' => false, 'status' => 403, 'error' => 'Activate your access code on the support page first, then use the same code as your API key.'];
         }
         $expires = isset($row['expires_at']) && $row['expires_at'] !== null
             ? (string) $row['expires_at']
             : '';
         $ts = $expires !== '' ? strtotime($expires . ' UTC') : false;
         if ($ts === false || $ts <= time()) {
-            return ['ok' => false, 'status' => 403, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+            return ['ok' => false, 'status' => 403, 'error' => 'This thank-you gift has expired. Donate $1 again to continue.'];
         }
         return [
             'ok' => true,

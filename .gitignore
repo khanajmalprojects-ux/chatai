@@ -55,6 +55,7 @@ scripts/deploy.conf
 browser_shots/
 live_models.json
 lint-*.txt
+.deploy-work/
 
 # Superpowers SDD workspace (ledger, briefs, review packages)
 .superpowers/

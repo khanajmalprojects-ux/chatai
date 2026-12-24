@@ -118,17 +118,22 @@ arena_sidebar('terms');
                     </section>
 
                     <section class="content-section">
-                        <h2>12. Governing Law</h2>
+                        <h2>12. Donations — Non-Refundable</h2>
+                        <p>Donations to chataiopensource.com are voluntary thank-you gifts to the developer. They are not payments for a service, subscription, or product, and they are non-refundable. A $1 (₹83) donation unlocks 30 days of unlimited AI access as a thank-you gift; this access may be changed or discontinued at any time without notice. No refunds are issued for any donation, for any reason.</p>
+                    </section>
+
+                    <section class="content-section">
+                        <h2>13. Governing Law</h2>
                         <p>These terms shall be governed by and construed in accordance with the laws of the jurisdiction where the service is operated, without regard to its conflict of law provisions.</p>
                     </section>
 
                     <section class="content-section">
-                        <h2>13. Changes to Terms</h2>
+                        <h2>14. Changes to Terms</h2>
                         <p>We reserve the right to modify these terms at any time. We will notify users of significant changes by posting the new terms on this page and updating the "Last updated" date. Your continued use of the service after such modifications constitutes your acceptance of the new terms.</p>
                     </section>
 
                     <section class="content-section">
-                        <h2>14. Contact Information</h2>
+                        <h2>15. Contact Information</h2>
                         <p>If you have questions about these Terms of Service, please contact us at:</p>
                         <ul>
                             <li>Email: legal@chataiopensource.com</li>
