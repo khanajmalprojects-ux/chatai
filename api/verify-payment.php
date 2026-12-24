@@ -7,7 +7,8 @@ declare(strict_types=1);
  *
  * Verifies the Razorpay signature (HMAC-SHA256 of order|payment with the
  * KEY_SECRET). Only returns ok:true when the signature matches — a fresh
- * client cannot mark a payment as verified.
+ * client cannot mark a payment as verified. A monthly order activates a
+ * 30-day unlimited pass; a lifetime order issues a lifetime access code.
  */
 header('Content-Type: application/json; charset=utf-8');
 
@@ -94,7 +95,7 @@ if ((int) ($payment['amount'] ?? 0) !== (int) $storedOrder['amount_paise']) {
     json_error('Payment amount does not match the order.', 400);
 }
 
-// Issue the access code / monthly pass for this order (idempotent per order).
+// Issue the access code / 30-day access gift for this order (idempotent per order).
 $email = trim((string) ($data['email'] ?? ''));
 if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     json_error('A valid email is required to receive your code.', 400);
@@ -105,7 +106,7 @@ if ($email === '' && $orderEmail !== '' && filter_var($orderEmail, FILTER_VALIDA
 }
 $purpose = (string) ($storedOrder['purpose'] ?? 'donation');
 
-// --- Monthly plan -----------------------------------------------------------
+// --- $1 donation for unlimited AI (non-refundable, thanks to the developer) ---
 if ($purpose === 'monthly') {
     require_once __DIR__ . '/../includes/auth.php';
     $authUser = auth_user();
@@ -120,11 +121,12 @@ if ($purpose === 'monthly') {
         $expiryFormatted = gmdate('d M Y', strtotime($issued['expires_at']));
         $emailed = mail_send(
             $email,
-            'Your chataiopensource 1-Month Unlimited Pass is active',
-            '<p>Thanks for subscribing to the 1-Month Unlimited Pass!</p>'
+            'Your chataiopensource unlimited AI access is active — thanks!',
+            '<p>Thanks for supporting chataiopensource!</p>'
+                . '<p>This is a non-refundable thank-you to the developer — not a service purchase.</p>'
                 . '<p>Your unlimited AI access is <strong>active now</strong> and expires on <strong>'
                 . htmlspecialchars($expiryFormatted) . '</strong>.</p>'
-                . '<p>Your access code (renew or redeem on another device):</p>'
+                . '<p>Your access code (redeem on another device):</p>'
                 . '<p style="font-size:22px;font-weight:bold">' . htmlspecialchars($issued['code']) . '</p>'
                 . '<p>Visit <a href="' . htmlspecialchars((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com')) . '/support.php">chataiopensource.com/support</a> to manage your access.</p>'
         );
@@ -141,12 +143,12 @@ if ($purpose === 'monthly') {
         'expires_display' => $expiryDisplay,
         'code'       => $issued['code'],
         'emailed'    => $emailed,
-        'message'    => '🎉 Your 1-Month Unlimited Pass is active! Unlimited AI chats until ' . $expiryDisplay . '.',
+        'message'    => '🎉 Thanks for supporting the developer! Your unlimited AI access is active until ' . $expiryDisplay . '. Non-refundable thank-you.',
     ]);
 }
 
 // --- Lifetime Unlimited Pass or donation ------------------------------------
-$issued = access_code_for_payment($orderId, $email, $purpose === 'monthly');
+$issued = access_code_for_payment($orderId, $email);
 $code = $issued['code'];
 $product = $purpose === 'unlock' ? 'Unlimited Pass' : 'unlimited access';
 

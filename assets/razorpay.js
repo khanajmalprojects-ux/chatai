@@ -87,7 +87,7 @@
             // Monthly plan: access is already active, show expiry prominently.
             var activeBadge = document.createElement('div');
             activeBadge.className = 'pass-active-badge';
-            activeBadge.innerHTML = '✓ 1-Month Unlimited Pass is <strong>active</strong>';
+            activeBadge.innerHTML = '✓ Thank-you gift is <strong>active</strong> — unlimited AI for 30 days';
 
             var expiryNote = document.createElement('p');
             expiryNote.className = 'pass-expiry-note';
@@ -197,7 +197,7 @@
                     currency: order.currency || 'INR',
                     name: 'chataiopensource',
                     description: order.description || (purpose === 'monthly'
-                        ? '1-Month Unlimited Pass · 30 days unlimited AI'
+                        ? 'Donation · thank you! 30 days unlimited AI (non-refundable)'
                         : purpose === 'unlock'
                             ? 'Unlimited Pass · unlimited chats forever'
                             : 'Donation · unlimited access code'),

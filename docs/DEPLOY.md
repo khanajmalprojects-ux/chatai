@@ -447,13 +447,17 @@ straight to the smoke test after cutover.
    returns **503** while it is unset, so a missing webhook secret shows up
    as a hard failure rather than a silent one.
 
-2. **Create a test order** through the real UI (`/support.php` → donate), and
-   confirm the Razorpay checkout opens in test mode and the order is
-   recorded:
+2. **Create a test order** through the real UI (`/support.php` → use the $1
+   donation card for 30 days of unlimited AI, or donate), and confirm the
+   Razorpay checkout opens in test mode and the order is recorded:
 
    ```bash
-   sqlite3 database.db "SELECT order_id, amount_paise, purpose FROM payment_orders ORDER BY id DESC LIMIT 5;"
+   sqlite3 database.db "SELECT order_id, amount_paise, purpose, plan_type FROM payment_orders ORDER BY id DESC LIMIT 5;"
    ```
+
+   The $1 donation records `purpose='monthly'` with the server-set amount
+   (`CHATAIOPS_MONTHLY_PRICE_PAISE`, default 8300 paise = ₹83). The checkout
+   copy states it is a non-refundable thank-you gift, not a paid service.
 
 3. **Pay it** with a Razorpay test card. No real money moves.
 
@@ -469,7 +473,21 @@ straight to the smoke test after cutover.
    secret first, then the event type.
 
 5. **Confirm the access code works** — the supporter's code should redeem and
-   lift the free-chat limit.
+   lift the free-chat limit. For a monthly order, confirm the pass is active at
+   once, expires in 30 days, and works as the proxy key:
+
+   ```bash
+   sqlite3 database.db "SELECT code, plan_type, status, expires_at FROM access_codes ORDER BY id DESC LIMIT 3;"
+   curl -s https://chataiopensource.com/api/proxy.php \
+     -H "Authorization: Bearer <monthly code>"
+   curl -s https://chataiopensource.com/v1/chat/completions \
+     -H "Authorization: Bearer <monthly code>" \
+     -H "Content-Type: application/json" \
+     -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'
+   ```
+
+   `GET /api/proxy.php` must list the expiry and available models. A lifetime
+   code or an expired 30-day code must be refused by the proxy (403).
 
 6. **Confirm the delete link works** — the supporter self-service delete URL
    from the confirmation email should remove the row and report the
@@ -513,6 +531,13 @@ php /path/to/public_html/tools/api_key_reset.php
 - `GET /api/funding_stats.php` → 200 with `Cache-Control: public,
   max-age=30`.
 - `GET /supporters.php` → 200.
+- `POST /v1/chat/completions` with no bearer key → 401 JSON.
+- `GET /api/proxy.php` with an active 30-day access code → 200 with
+  `active: true`, `expires_at`, and `models`.
+- Apache forwards the `Authorization` header to PHP. The root `.htaccess`
+  includes the `RewriteCond %{HTTP:Authorization}` rule for `/v1/chat/completions`;
+  if every proxy request returns 401 while the pass is valid, check that
+  `AllowOverride` is enabled and the rule is active.
 - `php migrate.php --status` → 0 pending.
 
 ### Automated smoke test

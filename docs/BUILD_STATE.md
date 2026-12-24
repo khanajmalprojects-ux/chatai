@@ -3,14 +3,15 @@
 Build history and current verification notes. Older findings and test counts
 below are historical unless they appear in the latest verification table.
 
-Last verified: 2026-12-24 (working tree based on `0e119ef`).
+Last verified: 2026-12-24 (working tree based on `be10c54` plus uncommitted $1 donation / AI proxy changes).
 
 ## Test baseline
 
 | Suite | Command | Latest local result |
 | --- | --- | --- |
-| PHP regression | `php tests/run.php` | 953 assertions passed |
+| PHP regression | `php tests/run.php` | 929 assertions passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
+| Monetization smoke | `node tests/monetize_smoke.js` | 74 passed, 0 failed |
 | Provider fallback | `php tests/fallback.php` | 37 assertions passed |
 | Reasoning extraction | `php tests/probe_reasoning.php` | 10 extraction cases passed |
 | SEO smoke | `node tests/seo_smoke.js` | 23 passed, 0 failed |
@@ -84,6 +85,12 @@ Last verified: 2026-12-24 (working tree based on `0e119ef`).
 - `cost_guard`, `api_keys` (see the P1 status table), `DEPLOY.md`.
 - Nothing is deployed from this session.
 
+### $1 donation (30 days of unlimited AI) + AI proxy — 2026-12-24
+- `support.php`, `funding.php`, `supporters.php`, `terms.php`: the $1 (₹83) offer is a voluntary, non-refundable donation that thanks the developer; it gives 30 days of unlimited AI as a thank-you gift, not a paid service or subscription, with no auto-renewal.
+- `includes/monetize.php`, `includes/usage.php`, `includes/auth.php`, `api/create-order.php`, `api/verify-payment.php`, `api/donation_webhook.php`, `assets/razorpay.js`: `purpose='monthly'` orders activate an `access_codes` row (`plan_type='monthly'`, `expires_at` = 30 days) idempotently per order. `api/create-order.php` sets the amount server-side.
+- `api/proxy.php` + `.htaccess`/`router.php` route `/v1/chat/completions`: OpenAI-compatible chat completions for an activated, unexpired 30-day access code (`Authorization: Bearer`). Rate limit 120/min per code; no token cap; lifetime/expired/unowned codes refused; streaming rejected.
+- Migrations: `20261224_access_code_expiry`, `20261225_monthly_plan`, `20261226_paid_orders_plan`. Removed the unused `subscriptions` table and dead subscription fallback.
+
 ### P1 — Hardening before launch (in progress)
 | Task | Item | Status |
 | --- | --- | --- |
@@ -156,7 +163,7 @@ above records the completed wiring and supersedes the pre-work facts below.
 | — | 1.6 ops: `/health` endpoint, cron heartbeat + alert path, auto-disable failing models (reuse `provider_health`), SQLite backup script + off-host copy docs | pending (`api/health.php` exists; heartbeat/backup pending) |
 
 ### P2 — Funding completion (pending)
-- 2.1 `support.php` rewrite (retire old Stripe button; keep `access_codes`/`redeem`; stop selling "unlimited"; supporter badge + higher quota; public listing opt-in only). Tasks #30–#34 cover the old T14.6–T14.11 breakdown.
+- 2.1 `support.php` — $1 non-refundable donation for 30 days of unlimited AI (thank-you gift, not a paid service or subscription), lifetime pass, donations, redeem, and AI proxy docs are in place. Remaining: supporter badge + higher quota; public listing opt-in only.
 - 2.2 `assets/funding.js` fund bar from `funding_stats`, post-vote (never pre-vote) prompt, `/supporters` page.
 - 2.3 `tests/fixtures/` for Razorpay test payloads (human captures real payloads; tests load fixtures if present).
 

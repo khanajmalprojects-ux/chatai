@@ -628,28 +628,6 @@ CREATE TABLE IF NOT EXISTS paid_orders (
 CREATE INDEX IF NOT EXISTS idx_paid_orders_email ON paid_orders(email);
 CREATE INDEX IF NOT EXISTS idx_paid_orders_plan ON paid_orders(plan_type);
 
--- Paid monthly subscriptions ($1/month unlimited AI), order-based.
--- Created by migrations/20261225_subscriptions.sql; declared here for fresh installs.
-CREATE TABLE IF NOT EXISTS subscriptions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
-    ip_hash TEXT,
-    plan TEXT NOT NULL DEFAULT 'unlimited_monthly',
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled', 'expired')),
-    started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expires_at DATETIME NOT NULL,
-    razorpay_order_id TEXT NOT NULL UNIQUE,
-    amount_paise INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id);
-CREATE INDEX IF NOT EXISTS idx_subscriptions_ip ON subscriptions(ip_hash);
-CREATE INDEX IF NOT EXISTS idx_subscriptions_order ON subscriptions(razorpay_order_id);
-CREATE INDEX IF NOT EXISTS idx_subscriptions_expires ON subscriptions(expires_at);
-
 -- API key permissions, quotas and usage logging (see 20261216_api_keys.sql).
 -- The api_keys table is authoritative for what the server's own provider keys
 -- may do. A key is matched by PREFIX rather than by full value: one row can

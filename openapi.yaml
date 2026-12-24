@@ -48,6 +48,8 @@ tags:
     description: Post-vote feedback reasons.
   - name: redeem
     description: Access-code redemption (free-chat gate / premium).
+  - name: proxy
+    description: AI proxy (OpenAI-compatible) for active 30-day access codes from the $1 donation.
 
 paths:
   /api/models.php:
@@ -226,9 +228,19 @@ paths:
   /api/create-order.php:
     post:
       tags: [funding]
-      summary: Create a Razorpay order.
+      summary: Create a Razorpay order (donation, lifetime pass, or $1 30-day unlimited gift).
       security:
         - proxyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                purpose: { type: string, enum: [donation, unlock, monthly], default: donation }
+                amount: { type: integer, description: Paise; donation only. Server sets the price for unlock/monthly. }
+                email: { type: string }
       responses:
         '200':
           description: Order created.
@@ -241,7 +253,7 @@ paths:
         - proxyAuth: []
       responses:
         '200':
-          description: Payment verified; supporter/access code created.
+          description: Payment verified; 30-day access activated or access code created.
 
   /api/donation_webhook.php:
     post:
@@ -376,8 +388,74 @@ paths:
         '200':
           description: Access code redeemed.
 
+  /v1/chat/completions:
+    post:
+      tags: [proxy]
+      summary: OpenAI-compatible chat completion for active 30-day access codes.
+      description: >
+        Same handler as `/api/proxy.php`. Send the access code from the $1
+        donation as the bearer token. Tokens are unlimited while access is
+        active; requests are rate limited to 120 per minute per code. Streaming
+        is not supported. Lifetime and expired codes are refused.
+      security:
+        - bearerPass: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model: { type: string, default: auto }
+                messages:
+                  type: array
+                  items: { type: object }
+                  description: OpenAI-style messages array.
+                prompt: { type: string }
+                temperature: { type: number }
+                max_tokens: { type: integer }
+      responses:
+        '200':
+          description: OpenAI-style chat completion.
+        '400':
+          description: Invalid request or unknown model.
+        '401':
+          description: Missing or invalid pass code.
+        '403':
+          description: Pass is not monthly, not activated, or expired.
+        '429':
+          description: Rate limited (120/min per code).
+        '502':
+          description: Upstream model call failed.
+
+  /api/proxy.php:
+    get:
+      tags: [proxy]
+      summary: Check 30-day access expiry and list proxy models.
+      security:
+        - bearerPass: []
+      responses:
+        '200':
+          description: Pass expiry, endpoint, default model, and model list.
+        '401':
+          description: Missing or invalid pass code.
+        '403':
+          description: Pass is not monthly, not activated, or expired.
+    post:
+      tags: [proxy]
+      summary: OpenAI-compatible chat completion (same handler as /v1/chat/completions).
+      security:
+        - bearerPass: []
+      responses:
+        '200':
+          description: OpenAI-style chat completion.
+
 components:
   securitySchemes:
+    bearerPass:
+      type: http
+      scheme: bearer
+      description: Active 30-day access code from the $1 donation on /support.php.
     proxyAuth:
       type: apiKey
       in: header

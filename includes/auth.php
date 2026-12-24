@@ -165,13 +165,13 @@ if (!function_exists('auth_user_redeem_code')) {
                 if (access_pass_active($row)) {
                     return ['ok' => true]; // idempotent
                 }
-                return ['ok' => false, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+                return ['ok' => false, 'error' => 'This thank-you gift has expired. Donate $1 again to continue.'];
             }
             // A monthly pass not yet bound to any account can be attached to
             // this account (e.g. bought on another device).
             if ($isMonthly && ((int) ($row['user_id'] ?? 0)) === 0) {
                 if (!access_pass_active($row)) {
-                    return ['ok' => false, 'error' => 'This monthly pass has expired. Buy a new pass to continue.'];
+                    return ['ok' => false, 'error' => 'This thank-you gift has expired. Donate $1 again to continue.'];
                 }
                 db_exec('UPDATE access_codes SET user_id = ? WHERE id = ?', [$userId, (int) $row['id']]);
                 return ['ok' => true];

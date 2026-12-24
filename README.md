@@ -251,6 +251,29 @@ and never dropping a single over-budget turn (a truncated question is worse than
 an expensive one). The database keeps the full conversation; only what is sent
 to providers is bounded.
 
+## Support, $1 unlimited gift and AI proxy
+
+`support.php` offers a $1 (₹83) donation through Razorpay. It is a voluntary,
+non-refundable thank-you gift, not a paid service or subscription, and gives 30
+days of unlimited AI with no auto-renewal (`CHATAIOPS_PASS_DAYS`, default 30).
+Razorpay activates access at once and issues an access code that lifts the
+free-chat limit and authenticates the OpenAI-compatible proxy:
+
+- `POST /v1/chat/completions` (rewritten to `api/proxy.php`) with
+  `Authorization: Bearer <access code>` forwards a chat completion request to a
+  ready free text model. Streaming is not supported.
+- `GET /api/proxy.php` with the same header returns the expiry and the
+  available models.
+- Tokens are unlimited while access is active; abusive use is rate limited
+  (120 requests/minute per code). Lifetime codes and expired 30-day codes are
+  refused.
+
+The lifetime pass (`purpose=unlock`) and one-time donations use the same
+Razorpay rail. `api/verify-payment.php` and `api/donation_webhook.php` are
+idempotent per order. Configure `CHATAIOPS_MONTHLY_PRICE_PAISE` (default 8300
+paise ≈ ₹83), `CHATAIOPS_MONTHLY_LABEL`, `CHATAIOPS_PASS_DAYS`, and
+`CHATAIOPS_PROXY_MODEL` in `.env`; see `.env.example`.
+
 ## Tests
 
 ```bash

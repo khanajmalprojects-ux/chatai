@@ -139,35 +139,6 @@ if (!function_exists('monetize_pass_price_paise')) {
     }
 }
 
-if (!function_exists('monetize_monthly_price_paise')) {
-    /**
-     * Price of the $1/month unlimited plan in paise. Server-authoritative.
-     * Default is ₹83 (~$1) per month.
-     */
-    function monetize_monthly_price_paise(): int
-    {
-        require_once __DIR__ . '/env.php';
-        $raw = env('CHATAIOPS_MONTHLY_PRICE_PAISE', '8300');
-        $price = is_numeric($raw) ? (int) $raw : 8300;
-        if ($price < 100) {
-            $price = 8300;
-        }
-        if ($price > 100000000) {
-            $price = 100000000;
-        }
-        return $price;
-    }
-}
-
-if (!function_exists('monetize_monthly_label')) {
-    function monetize_monthly_label(): string
-    {
-        require_once __DIR__ . '/env.php';
-        $label = trim((string) env('CHATAIOPS_MONTHLY_LABEL', '$1/month Unlimited'));
-        return $label !== '' ? $label : '$1/month Unlimited';
-    }
-}
-
 if (!function_exists('monetize_pass_label')) {
     function monetize_pass_label(): string
     {
@@ -189,7 +160,7 @@ if (!function_exists('monetize_format_paise')) {
 
 if (!function_exists('monetize_monthly_price_paise')) {
     /**
-     * Price of the $1/month unlimited plan in paise.
+     * Amount of the $1 thank-you donation in paise (30 days of unlimited AI).
      *
      * Server-authoritative: the client cannot choose or lower this price.
      * Default is ₹83 (~$1 USD at ~83 INR/USD). Configurable via
@@ -216,8 +187,8 @@ if (!function_exists('monetize_monthly_label')) {
     function monetize_monthly_label(): string
     {
         require_once __DIR__ . '/env.php';
-        $label = trim((string) env('CHATAIOPS_MONTHLY_LABEL', '1-Month Unlimited Pass'));
-        return $label !== '' ? $label : '1-Month Unlimited Pass';
+        $label = trim((string) env('CHATAIOPS_MONTHLY_LABEL', 'Donate $1 — Unlimited AI'));
+        return $label !== '' ? $label : 'Donate $1 — Unlimited AI';
     }
 }
 

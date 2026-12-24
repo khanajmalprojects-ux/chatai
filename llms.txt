@@ -15,7 +15,7 @@ A self-hosted, open-source platform for comparing AI models through blind, anony
 - https://www.chataiopensource.com/faq.php — Frequently asked questions
 - https://www.chataiopensource.com/privacy.php — Privacy policy
 - https://www.chataiopensource.com/terms.php — Terms of service
-- https://www.chataiopensource.com/support.php — Donations and supporter program
+- https://www.chataiopensource.com/support.php — $1 donation for 30 days of unlimited AI, lifetime pass, donations, and AI proxy setup
 - https://www.chataiopensource.com/api/health.php — Health check endpoint (DB read + write probe)
 
 ## Arenas
@@ -37,11 +37,11 @@ Text, Code, WebDev, Copilot, Vision, Search, Document, Image, Image Edit, Video,
 - /api/redeem.php — Access-code redemption
 - /api/upload.php — Image uploads (content-addressed)
 - /api/health.php — Database health probe
-- /api/proxy.php (also /v1/chat/completions) — OpenAI-compatible AI proxy for paid monthly pass holders; send `Authorization: Bearer <pass code>`
+- /api/proxy.php (also /v1/chat/completions) — OpenAI-compatible AI proxy for active 30-day access codes from the $1 donation; send `Authorization: Bearer <access code>`
 
-## Monthly Pass
+## $1 Donation (Thank-You Gift)
 
-A $1 (₹83) monthly pass gives unlimited web chats and unlimited AI proxy requests for 30 days. Buy it at /support.php, then redeem the access code there to activate the pass. Use the same code as the Bearer key for the AI proxy.
+A $1 (₹83) donation to thank the developer gives 30 days of unlimited web chats and unlimited AI proxy requests. It is a voluntary, non-refundable donation — not a paid service or subscription — and has no auto-renewal. Donate at /support.php. Payment activates access at once on the paying browser and issues an access code. Redeem that code on other devices, and use the same code as the Bearer key for the AI proxy at /v1/chat/completions. GET /api/proxy.php with the Bearer header returns the expiry and model list. Lifetime codes and expired 30-day codes are refused by the proxy.
 
 ## MCP
 

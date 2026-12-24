@@ -54,6 +54,10 @@ See `.env.example` for the full list. Key ones:
 
 - `CHATAIOPS_SITE_URL` — canonical site URL
 - `CHATAIOPS_PROXY_SECRET` — proxy gate for state-changing APIs
+- `CHATAIOPS_MONTHLY_PRICE_PAISE` — $1 (₹83) unlimited-gift donation amount in paise (default 8300)
+- `CHATAIOPS_MONTHLY_LABEL` — label on the support page donation card (default `Donate $1 — Unlimited AI`)
+- `CHATAIOPS_PASS_DAYS` — access length in days for the $1 thank-you gift (default 30)
+- `CHATAIOPS_PROXY_MODEL` — model used by the AI proxy for `auto`; blank picks the first ready text model
 - `CHATAIOPS_VOTE_SALT` — salt for IP hashing in vote integrity
 - `CHATAIOPS_VOTE_DAILY_CAP` — per-IP daily vote cap (default 50)
 - `CHATAIOPS_VOTE_PAIR_THROTTLE_SECONDS` — repeat-pair throttle (default 86400)

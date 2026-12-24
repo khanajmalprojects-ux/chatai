@@ -24,7 +24,7 @@ What it is:
 - **Free-tier models by default** — ships with a pool of cost-$0 models (OpenRouter `:free`, Groq free, Gemini free tier) plus a `local://mock` mode so you can run the whole thing without spending a cent.
 - **A hard spend guard** — there's a daily budget knob; set it to `0` and the app refuses paid calls outright. It never silently spends on your behalf.
 
-It's free and open source. If you'd like it hosted for you, or want help self-hosting and connecting your own provider keys, there's a support page with a managed-install option — that's how I'd like to keep the project free to use.
+It's free and open source. You can donate $1 to thank the developer and get 30 days of unlimited AI (web chats plus an OpenAI-compatible API proxy at `/v1/chat/completions`), and the support page also has a managed-install option — that's how I'd like to keep the project free to use.
 
 - Site: https://chataiopensource.com/index.php
 - Leaderboard: https://chataiopensource.com/leaderboard.php
@@ -54,7 +54,7 @@ I also added a hard spend guard — a daily budget knob, and if you set it to `0
 
 There are 10 arenas: text, code, web dev, vision, search, document, image generation, image edit, video, and a copilot mode, each ranked separately.
 
-If you hate fiddling with self-hosting (or want help wiring up your own provider keys), I offer a managed-install + priority-support service on the support page. The project itself stays free and open source either way.
+If you want unlimited chats or an OpenAI-compatible API endpoint without running anything yourself, the support page has a $1 donation that comes with 30 days of unlimited AI, including unlimited proxy requests. If you hate fiddling with self-hosting (or want help wiring up your own provider keys), there's also a managed-install + priority-support option. The project itself stays free and open source either way.
 
 - Site: https://chataiopensource.com/index.php
 - Leaderboard: https://chataiopensource.com/leaderboard.php

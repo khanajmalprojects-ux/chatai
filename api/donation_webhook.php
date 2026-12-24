@@ -16,9 +16,11 @@ declare(strict_types=1);
  *   payload contains ONLY the payment entity — there is no order entity
  *   and the payment entity has no receipt field. Classification is done
  *   by looking up the payment's order_id in the local payment_orders
- *   table (populated by api/create-order.php). Only orders with
- *   purpose='donation' produce a supporter row; unknown orders and
- *   non-donation purposes are skipped.
+ *   table (populated by api/create-order.php). Orders with purpose='donation'
+ *   produce a supporter row. Orders with purpose='unlock' (lifetime) or
+ *   purpose='monthly' are fulfilled here too: the access code / 30-day pass
+ *   is issued and emailed even if the buyer closed the browser before
+ *   verify-payment ran. Unknown orders are skipped.
  * - refund.processed: adjusts the matching supporter row so it stops
  *   counting the refunded amount in funding_stats(). A full refund flips
  *   `refunded = 1`; a partial refund subtracts the refund amount from
@@ -173,17 +175,17 @@ if ($classification['action'] !== 'record') {
     // Paid Unlimited Pass orders are fulfilled here too, so a customer who
     // closes the browser before verify-payment still receives a code.
     $maybeOrder = $classification['order'] ?? null;
-    if (is_array($maybeOrder) && in_array((string) ($maybeOrder['purpose'] ?? ''), ['unlock', 'monthly'], true)) {
-        $orderPurpose  = (string) ($maybeOrder['purpose'] ?? 'unlock');
+    if (is_array($maybeOrder)) {
+        $orderPurpose  = (string) ($maybeOrder['purpose'] ?? '');
         $unlockOrderId = trim((string) ($maybeOrder['order_id'] ?? ''));
-        if ($unlockOrderId !== '') {
+        if (in_array($orderPurpose, ['unlock', 'monthly'], true) && $unlockOrderId !== '') {
             $unlockEmail = trim((string) ($maybeOrder['email'] ?? ''));
             if ($unlockEmail === '' && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $unlockEmail = $email;
             }
 
             if ($orderPurpose === 'monthly') {
-                // Monthly plan: create the pass with a 30-day expiry. The client
+                // $1 donation gift: create the 30-day access code. The client
                 // IP is not available from a webhook, so the code stays unowned
                 // until the buyer redeems it on /support.php or verify-payment
                 // binds it to the paying browser.
@@ -193,9 +195,9 @@ if ($classification['action'] !== 'record') {
                     $expiryFormatted = gmdate('d M Y', strtotime((string) $issued['expires_at']));
                     $emailed = mail_send(
                         $unlockEmail,
-                        'Your chataiopensource 1-Month Unlimited Pass',
-                        '<p>Thanks for buying the 1-Month Unlimited Pass!</p>'
-                            . '<p>Your pass is valid for 30 days and expires on <strong>' . htmlspecialchars($expiryFormatted) . '</strong>.</p>'
+                        'Thank you for your donation — 1 month of unlimited AI is active',
+                        '<p>Thank you for donating to support the developer! Donations are non-refundable.</p>'
+                            . '<p>As a thank-you, your unlimited AI is valid for 30 days and expires on <strong>' . htmlspecialchars($expiryFormatted) . '</strong>.</p>'
                             . '<p>Your code (redeem it to activate your device or account, and use it as your AI API key):</p>'
                             . '<p style="font-size:22px;font-weight:bold">' . htmlspecialchars($issued['code']) . '</p>'
                             . '<p>Visit <a href="' . htmlspecialchars((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com')) . '/support.php">chataiopensource.com/support</a> to manage your access.</p>'

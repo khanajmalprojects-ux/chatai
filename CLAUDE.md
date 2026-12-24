@@ -2,7 +2,7 @@
 
 This file is the canonical guide to the app: what it is, what exists today, how to run and test it, how to work on it without breaking things, and what still needs work before/after deployment.
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-24.
 
 ---
 
@@ -50,17 +50,17 @@ The registry (`includes/arena.php`) defines **12 arenas**: Text, Code, WebDev, C
 | `workspace.php` | Persistent multi-model chat (threads) |
 | `sandbox.php` | Coding sandbox |
 | `battle.php` | Public read-only battle share page (masked until voted, noindex) |
-| `support.php`, `supporters.php` | Donation/support page + supporter list |
+| `support.php`, `supporters.php`, `funding.php` | Support page ($1 donation for 30 days of unlimited AI, lifetime pass, donations, AI proxy docs), supporter list, funding report |
 | `blog.php`, `faq.php`, `datasets.php`, `about.php`, `how-it-works.php`, `terms.php`, `privacy.php`, `search.php` | Content/reference pages |
 | `404.html` | Branded 404 page |
 | `migrate.php` | CLI-only migration runner (returns 403 over HTTP) |
-| `router.php` | Local dev-server router (route + static file handling + hardening) |
+| `router.php` | Local dev-server router (route + static file handling + hardening; maps `/v1/chat/completions` to `api/proxy.php`) |
 | `.htaccess` | Apache routing/protection/cache/security headers |
 
 There is **no** `admin.php` in the root and **no** `api/admin.php`; the admin panel was retired. Admin functions live in `tools/` CLI scripts only.
 
-### `api/` — JSON endpoints (23)
-`activity.php`, `agent.php`, `agent_battle.php`, `analytics.php`, `auth.php`, `chat.php`, `config.php`, `create-order.php`, `donation_webhook.php`, `feedback.php`, `funding_stats.php`, `health.php`, `leaderboard.php`, `models.php`, `redeem.php`, `reveal.php`, `rewards.php`, `sandbox.php`, `supporter_delete.php`, `threads.php`, `upload.php`, `verify-payment.php`, `vote.php`.
+### `api/` — JSON endpoints (25)
+`activity.php`, `agent.php`, `agent_battle.php`, `analytics.php`, `auth.php`, `battle.php`, `chat.php`, `config.php`, `create-order.php`, `donation_webhook.php`, `feedback.php`, `funding_stats.php`, `health.php`, `leaderboard.php`, `models.php`, `proxy.php`, `redeem.php`, `reveal.php`, `rewards.php`, `sandbox.php`, `supporter_delete.php`, `threads.php`, `upload.php`, `verify-payment.php`, `vote.php`.
 
 Key flows:
 - `chat.php` — streams a model response (mock or live), enforces usage gate, style controls, and history. Rate limit: 20/min/IP.
@@ -77,6 +77,8 @@ Key flows:
 - `analytics.php` — first-party pageview beacon (consent-gated; path/referrer only). Rate limit: 120/min/IP.
 - `create-order.php`, `verify-payment.php`, `donation_webhook.php`, `funding_stats.php`, `supporter_delete.php` — Razorpay funding rails. Webhook HMAC-verified; supporter_delete rate-limited 30/min/IP.
 - `redeem.php` — access-code redemption (free-chat gate / premium).
+- `battle.php` — public read-only battle replay data; model columns stay masked until a vote is recorded. Rate limit: 30/min/IP.
+- `proxy.php` — OpenAI-compatible AI proxy for the $1 donation's 30-day access code. `POST /v1/chat/completions` (also `/api/proxy.php`) with `Authorization: Bearer <access code>`; only activated, unexpired `plan_type='monthly'` codes are accepted. Forwards to a ready free text model via `llm_call_one()`; rate limit 120/min per code hash; no token cap while access is active. `GET` returns expiry + available models. Routed via `.htaccess`/`router.php` (`/v1/chat/completions` → `api/proxy.php`).
 - `upload.php` — image uploads, stored content-addressed as `uploads/<sha256>.<ext>`. Rate limit: 30/300s.
 - `feedback.php` — post-vote feedback reasons. Rate limit: 30/min.
 - `activity.php`, `agent.php`, `agent_battle.php` — activity feed and agent loop endpoints.
@@ -219,6 +221,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - **Sandbox:** coding sandbox with sessions, file storage, votes.
 - **Agent arena:** tool-using autonomous agents battle blind; steps visible after vote.
 - **Funding rails (Razorpay):** create-order, verify-payment, HMAC-verified webhook, supporter list, access-code redemption, supporter self-delete via secure token.
+- **$1 donation → 30-day unlimited pass:** `purpose='monthly'` orders (server-priced via `CHATAIOPS_MONTHLY_PRICE_PAISE`, default ₹83) activate a monthly `access_codes` row (`plan_type='monthly'`, `expires_at` = `CHATAIOPS_PASS_DAYS`, default 30) through `monthly_pass_activate()` — idempotent per order via `paid_orders`, works from both verify-payment and the webhook. Framed on support.php/terms.php as a **non-refundable thank-you donation, not a service or subscription**. The same access code is the bearer key for `api/proxy.php` (`/v1/chat/completions`). Lifetime pass (`purpose='unlock'`) unchanged.
 - **Accounts:** email/password register/login/logout; session cookie SameSite=Lax httpOnly; session regenerated on login.
 - **Free-chat gate:** per-IP cap lifted by access code or premium account.
 - **Cost guard:** `CHATAIOPS_DAILY_BUDGET_USD` cap with 50/80/100% alerts.
@@ -238,6 +241,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 | Security headers: `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options`, HSTS on HTTPS | ✅ |
 | `display_errors=0` in production | ✅ |
 | Rate limiting on all state-changing APIs | ✅ |
+| AI proxy (`api/proxy.php`) | Bearer 30-day access code; 120/min per code; rejects lifetime, expired, and unowned codes; no streaming | ✅ |
 | `require_proxy()` gate on all state-changing APIs | ✅ (requires `CHATAIOPS_PROXY_SECRET` to be set) |
 | Prepared statements on all DB queries | ✅ (verified 2026-12-22) |
 | Razorpay HMAC-SHA256 webhook verification; fail-closed if secret unset | ✅ |
@@ -254,12 +258,13 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 ### Test baseline (2026-12-24)
 | Suite | Command | Result |
 |---|---|---|
-| PHP regression | `php tests/run.php` | 953 assertions passed |
+| PHP regression | `php tests/run.php` | 929 assertions passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
 | HTTP smoke | `php tests/smoke.php` | 59 URLs, 0 failures |
 | Provider fallback | `php tests/fallback.php` | 37 assertions passed |
 | Reasoning extraction | `php tests/probe_reasoning.php` | 10 cases passed |
 | SEO smoke | `node tests/seo_smoke.js` | 23 passed, 0 failed |
+| Monetization smoke | `node tests/monetize_smoke.js` | 74 passed, 0 failed |
 | JavaScript inventory | suite list in `tests/all.sh` | 17 suites passed when run directly with Node |
 | Frontend stack | PHP-rendered HTML, CSS, vanilla JavaScript | No Node build step |
 
@@ -277,7 +282,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - [ ] **Run exposure checks** after upload: `/.env`, `/database.db`, `/migrate.php`, `/includes/*`, `/migrations/*`, `/tests/*`, `/tools/*`, `/scripts/deploy.conf`, `/backups/*`, `/docs/*` must all return 403/404. Confirm security headers (including HSTS on HTTPS) on a normal page.
 - [ ] **Run `php migrate.php --status`** on the host; expect 0 pending.
 - [ ] **Verify mock + live modes** and the full battle → vote → reveal → feedback → leaderboard loop on the live host.
-- [ ] **Test Razorpay in test mode** (create order, pay with test card, webhook creates supporter, access code redeems, delete link works) before switching to live keys.
+- [ ] **Test Razorpay in test mode** (create order, pay with test card, webhook creates supporter, access code redeems, $1 donation activates 30 days of unlimited AI, proxy accepts the code, delete link works) before switching to live keys.
 
 ### P1 — hardening and reliability
 
@@ -301,7 +306,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - [ ] **Asset fingerprinting:** currently `?v=4` cache-busting only. Consider content-hashed filenames for `max-age=1year` on CSS/JS. No build step required — a PHP helper can compute `sha256` of the file at request time (or once at deploy) and append it as a query string.
 - [ ] **SEO improvements:** `sitemap.xml` lists static pages only. Consider dynamically generating it to include model detail pages (`model.php?slug=...`) when models have ≥10 votes. Add JSON-LD (`WebSite`, `Organization`, `FAQPage`) to reference pages.
 - [ ] **Accessibility audit:** keyboard focus states on new arenas (agent, audio), `aria-live` regions for streaming responses, reduced-motion behavior in CSS transitions.
-- [ ] **`support.php` rewrite (P2.1):** retire old Stripe button; keep `access_codes`/`redeem`; add supporter badge + higher quota; public listing opt-in only.
+- [ ] **`support.php` follow-ups (P2.1):** the $1 non-refundable donation for 30 days of unlimited AI, lifetime pass, donations, redeem, and AI proxy docs are in place. Remaining: supporter badge + higher quota; public listing opt-in only.
 - [ ] **Consent notice** at vote/email capture + deletion path. `docs/MODEL_TOS_CHECK.md` per-model terms (human gate: identify and disable models whose ToS forbid public display of outputs).
 - [ ] **Leaderboard latency:** bootstrap CI (200 resamples × N models × M votes) is expensive on first post-vote load. Caching is in place; consider reducing resamples or moving CI to background refresh.
 
@@ -372,4 +377,4 @@ Before the production cutover:
 7. Confirm security headers on a normal page: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS (on HTTPS).
 8. Run `php tests/run.php`, `node tests/polish_css.js`, `php tests/smoke.php`, and `bash tests/all.sh` before release.
 9. Exercise battle, vote/reveal, streaming, uploads, leaderboards, auth/redeem, payments/webhooks, and agent arenas on staging with mock and live provider keys.
-10. Test Razorpay in test mode (create order → pay → webhook → supporter created → access code redeems → delete link works) before switching to live keys.
+10. Test Razorpay in test mode (create order → pay → webhook → supporter created → access code redeems → $1 donation activates 30 days of unlimited AI → proxy accepts the code → delete link works) before switching to live keys.

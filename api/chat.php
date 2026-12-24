@@ -77,7 +77,7 @@ $expectedChats = ($mode === 'battle' || $mode === 'sidebyside' || $arena === 'ag
 $gate = usage_check($clientIp, $authUser['id'] ?? null);
 if (!$gate['allowed']) {
     json_response([
-        'error' => 'You have reached the free chat limit for this device (' . $gate['limit'] . ' chats). Redeem an access code on the support page for unlimited chats.',
+        'error' => 'You have reached the free chat limit for this device (' . $gate['limit'] . ' chats). Redeem an access code on the support page, or donate $1 there to thank the developer and get 30 days of unlimited chats.',
         'usage' => $gate,
         'upgrade_url' => 'support.php',
     ], 429);

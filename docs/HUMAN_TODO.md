@@ -39,8 +39,14 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
       must come from the local `payment_orders` lookup, not from the payload.
 - [ ] **Verify the webhook endpoint** rejects unsigned payloads, rejects
       out-of-order events, and is idempotent on redelivery.
+- [ ] **Verify the $1 (₹83) unlimited gift in test mode:** use the `monthly`
+      donation card on `/support.php`, confirm 30 days of access activates at
+      once, confirm `GET /api/proxy.php` and `POST /v1/chat/completions` accept
+      the access code as `Authorization: Bearer <code>`, and confirm an expired
+      or lifetime code is refused by the proxy.
 - [ ] **Switch to live keys** only after the test-mode run is verified end to end
-      (donation → supporter row → badge → funding_stats reflects it).
+      (donation → supporter row → badge → funding_stats reflects it; monthly
+      order → active 30-day pass → proxy returns a completion).
 - [ ] **Confirm money is handled in integer paise** end to end — no float
       arithmetic on amounts anywhere in the donation path.
 
@@ -70,9 +76,11 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ## 5. Legal & compliance
 
-- [ ] **CA review of the donations flow and the ads placement.** The ads are
-      reference-pages-only and the donations are voluntary; a lawyer should
-      confirm the wording and the flow in the jurisdiction the operator is in.
+- [ ] **CA review of the $1 unlimited gift, donations flow and ads placement.**
+      The $1 (₹83) payment is worded as a voluntary, non-refundable donation
+      that gives 30 days of unlimited AI as a thank-you gift (not a paid
+      service or subscription, no auto-renewal). Ads are reference-pages-only.
+      A lawyer should confirm the wording and the flow in the operator's jurisdiction.
 - [ ] **CA review of the data-use note and privacy policy** (P3.3) — these must
       be published before launch, not drafted after.
 - [ ] **Complete `docs/MODEL_TOS_CHECK.md`** — per-model terms for public display

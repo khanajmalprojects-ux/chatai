@@ -2,15 +2,16 @@
 declare(strict_types=1);
 
 /**
- * Paid AI proxy (OpenAI-compatible chat completions).
+ * AI proxy (OpenAI-compatible chat completions) for the $1 donation's
+ * 30-day unlimited access code.
  *
  *   POST /api/proxy.php  (also /v1/chat/completions)
- *   Authorization: Bearer <monthly pass code>
+ *   Authorization: Bearer <access code>
  *
- * The bearer token is the customer's redeemed monthly pass code. While the
- * pass is active the proxy forwards the request to a ready free model and
- * returns an OpenAI-style response. There is no token limit during the pass;
- * the normal per-IP rate limit only stops abuse.
+ * The bearer token is the donor's activated, unexpired 30-day access code.
+ * While access is active the proxy forwards the request to a ready free model
+ * and returns an OpenAI-style response. There is no token limit during the
+ * 30 days; the normal per-code rate limit only stops abuse.
  *
  * Request body (JSON):
  *   { "model": "auto", "messages": [{"role":"user","content":"..."}],
@@ -138,7 +139,7 @@ if ($method !== 'GET' && $method !== 'POST') {
 
 $token = proxy_bearer_token();
 if ($token === '') {
-    json_error('Missing API key. Send: Authorization: Bearer <your pass code>.', 401);
+    json_error('Missing API key. Send: Authorization: Bearer <your access code>.', 401);
 }
 $row = access_pass_lookup($token);
 if ($row === null) {
@@ -245,7 +246,7 @@ if ($model === null) {
     if ($ready === []) {
         json_error('No text models are ready. Configure a provider key or keep the local demo models active.', 503);
     }
-    json_error('Unknown model. Send GET /api/proxy.php with your pass code to list available models.', 400);
+    json_error('Unknown model. Send GET /api/proxy.php with your access code to list available models.', 400);
 }
 
 $style = [];

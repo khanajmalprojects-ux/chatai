@@ -47,7 +47,9 @@ try {
             <p class="page-lede">
                 chataiopensource is free and open source. Every gift below covers
                 hosting, model costs and development time directly. No ads, no
-                subscriptions — just people who use it and want it to stay up.
+                auto-renewing subscriptions — just people who use it and want it to stay up.
+                You can also donate $1 on the <a href="support.php">support page</a> to thank the
+                developer and get 30 days of unlimited AI as a non-refundable thank-you gift.
             </p>
         </header>
 

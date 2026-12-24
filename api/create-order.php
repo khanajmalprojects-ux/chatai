@@ -39,7 +39,7 @@ if ($purpose === 'unlock') {
     // buy the Unlimited Pass for less than the configured price.
     $amount = monetize_pass_price_paise();
 } elseif ($purpose === 'monthly') {
-    // $1/month plan: server-authoritative price. Client cannot supply amount.
+    // $1 thank-you donation: server-authoritative amount. Client cannot set it.
     $amount = monetize_monthly_price_paise();
 } else {
     $amount = $data['amount'] ?? null;
@@ -141,7 +141,7 @@ json_ok([
     'currency'    => (string) ($order['currency'] ?? $currency),
     'purpose'     => $purpose,
     'description' => match ($purpose) {
-        'monthly' => '1-Month Unlimited Pass · unlimited AI chats for 30 days',
+        'monthly' => 'Donation · thank you! 30 days of unlimited AI (non-refundable)',
         'unlock'  => 'Lifetime Unlimited Pass · unlimited chats forever',
         default   => 'Donation · thank you!',
     },

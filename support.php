@@ -1,6 +1,7 @@
 <?php
 /**
- * Support — $1/month unlimited plan, lifetime pass, donations.
+ * Support — donate $1 for a month of unlimited AI (non-refundable thank-you
+ * gift to the developer), lifetime pass, donations.
  *
  * Everything is environment-gated: the payment buttons only appear when
  * the matching funding link (Razorpay, UPI, or a secondary funding link) is
@@ -23,7 +24,7 @@ $monthlyPricePaise = monetize_monthly_price_paise();
 $lifetimePricePaise = monetize_pass_price_paise();
 
 $pageTitle = 'Support · chataiopensource.com';
-$pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pass. Open source, ad-free, no subscriptions required.';
+$pageDescription = 'Donate $1 to thank the developer and get unlimited AI for a month. Non-refundable thank-you gift, not a paid service.';
 ?>
 <?php arena_head($pageTitle, $pageDescription, 'page-battle', ['assets/app.js'], 'support', '', true); ?>
 <?php arena_sidebar('support'); ?>
@@ -32,16 +33,16 @@ $pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pas
     <div class="page-width narrow">
         <header class="page-hero compact">
             <p class="page-eyebrow">Support</p>
-            <h1>Unlimited AI for <?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?>/month</h1>
-            <p class="page-lede">Battle every model, run every arena, chat without limits — for less than a coffee. Cancel by simply not renewing.</p>
+            <h1>Donate $1 (<?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?>) and get unlimited AI for a month</h1>
+            <p class="page-lede">This is not a paid service. It is a way to say thanks to the developer. Your donation is non-refundable, and as a thank-you you get 30 days of unlimited AI.</p>
         </header>
 
         <?php if ($isPremium): ?>
         <section class="content-section pass-status-section">
             <?php if ($planType === 'monthly' && $expiresAt !== null): ?>
                 <?php $expiryDisplay = gmdate('d M Y', strtotime($expiresAt)); ?>
-                <div class="pass-active-badge">✓ 1-Month Unlimited Pass active — expires <?= arena_escape($expiryDisplay) ?></div>
-                <p>You have unlimited chats until <strong><?= arena_escape($expiryDisplay) ?></strong>. Buy another month below before it expires to extend your access immediately.</p>
+                <div class="pass-active-badge">✓ Thank-you gift active — unlimited AI until <?= arena_escape($expiryDisplay) ?></div>
+                <p>You have unlimited chats until <strong><?= arena_escape($expiryDisplay) ?></strong>. You can donate again before it expires to extend your access.</p>
             <?php elseif ($planType === 'lifetime'): ?>
                 <div class="pass-active-badge">✓ Lifetime Unlimited Pass active</div>
                 <p>You have permanent unlimited chats. No action needed.</p>
@@ -51,15 +52,15 @@ $pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pas
         </section>
         <?php endif; ?>
 
-        <!-- $1/month plan — primary offer -->
+        <!-- $1 donation — unlocks unlimited AI (non-refundable, thanks to the developer) -->
         <?php if (monetize_razorpay_ready() && env('RAZORPAY_KEY_ID') !== null): ?>
-        <section class="content-section plan-card plan-card-featured" id="monthly">
+        <section class="content-section plan-card plan-card-featured" id="donate-unlimited">
             <div class="plan-card-header">
-                <div class="plan-badge">Most popular</div>
+                <div class="plan-badge">Supports the developer</div>
                 <h2><?= arena_escape(monetize_monthly_label()) ?></h2>
                 <div class="plan-price">
                     <span class="plan-price-amount"><?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?></span>
-                    <span class="plan-price-period">/ month</span>
+                    <span class="plan-price-period">one-time</span>
                 </div>
             </div>
             <ul class="plan-features">
@@ -67,29 +68,19 @@ $pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pas
                 <li>Unlimited Direct Chat, Workspace, Sandbox</li>
                 <li>Active instantly after payment — no code to redeem</li>
                 <li>Works on this device immediately; use the code to activate on others</li>
-                <li>No subscription — pay once, lasts 30 days</li>
+                <li>Lasts 30 days — not a subscription, no recurring charge</li>
             </ul>
+            <p class="plan-note"><strong>Non-refundable.</strong> This is not a service purchase — it's a way to say thanks to the developer. You receive 30 days of unlimited AI access as a thank-you.</p>
             <form id="razorpay-form" class="razorpay-form">
                 <input type="email" name="email" placeholder="Email for your receipt and access code" autocomplete="email" required>
                 <div class="razorpay-actions">
                     <button type="submit" class="button button-primary button-lg" data-razorpay-btn data-purpose="monthly">
-                        Get 1-Month Unlimited — <?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?>
+                        Donate $1 (<?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?>) — thank the developer
                     </button>
                 </div>
                 <p class="form-consent">Your email is used only to deliver your access code and receipt. We do not sell or share it.</p>
             </form>
             <div id="razorpay-result" class="razorpay-result" hidden></div>
-        </section>
-
-        <!-- AI proxy for monthly pass holders -->
-        <section class="content-section" id="ai-proxy">
-            <h2>AI proxy (included with the monthly pass)</h2>
-            <p>The monthly pass includes an OpenAI-compatible AI proxy. Use your pass code as a Bearer key. It has no token limit while your pass is active. After payment your pass is active at once, and the same code works as your API key.</p>
-            <pre><code>curl <?= arena_escape(rtrim((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com'), '/')) ?>/v1/chat/completions \
-  -H "Authorization: Bearer YOUR_PASS_CODE" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'</code></pre>
-            <p>Send a <code>GET</code> request to <code>/api/proxy.php</code> with the same header to check your pass expiry and list the available models.</p>
         </section>
 
         <!-- Lifetime pass and donations — secondary -->
@@ -110,7 +101,7 @@ $pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pas
             <div id="razorpay-result-lifetime" class="razorpay-result" hidden></div>
         </section>
 
-        <script src="assets/razorpay.js"></script>
+        <script src="<?= arena_escape(arena_asset('assets/razorpay.js')) ?>"></script>
         <script nonce="<?= csp_nonce() ?>">
             window.__RAZORPAY_KEY_ID = <?= json_encode(env('RAZORPAY_KEY_ID')) ?>;
             // Wire the secondary form with the same module by swapping its id.
@@ -339,7 +330,7 @@ $pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pas
         <!-- Free limit info -->
         <section class="content-section">
             <h2>Free usage</h2>
-            <p>Free visitors get <strong><?= (int) usage_free_limit() ?> chats</strong> per device with no sign-up required. The <?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?>/month plan removes that limit.</p>
+            <p>Free visitors get <strong><?= (int) usage_free_limit() ?> chats</strong> per device with no sign-up required. A <?= arena_escape(monetize_format_paise($monthlyPricePaise)) ?> donation removes that limit for 30 days.</p>
         </section>
 
         <?php if (monetize_donate_url() !== ''): ?>
@@ -447,12 +438,12 @@ $pageDescription = 'Unlock unlimited AI chats for $1/month or buy a lifetime pas
         <!-- OpenAI-compatible AI proxy -->
         <section class="content-section" id="api">
             <h2>API access (OpenAI-compatible)</h2>
-            <p>Your active pass code also works as a bearer key for the built-in AI proxy. Use it from any OpenAI-compatible client.</p>
+            <p>Included with your $1 donation as a thank-you gift. After payment your access is active at once, and your code works as a bearer key for the built-in AI proxy from any OpenAI-compatible client.</p>
             <pre><code>curl <?= arena_escape(rtrim((string) env('CHATAIOPS_SITE_URL', 'https://chataiopensource.com'), '/')) ?>/v1/chat/completions \
-  -H "Authorization: Bearer YOUR_PASS_CODE" \
+  -H "Authorization: Bearer YOUR_ACCESS_CODE" \
   -H "Content-Type: application/json" \
   -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'</code></pre>
-            <p>Send <code>GET /api/proxy.php</code> with the same header to check your expiry and list models. Tokens are unlimited while the pass is active; abusive use is rate limited.</p>
+            <p>Send <code>GET /api/proxy.php</code> with the same header to check your expiry and list models. Tokens are unlimited while your access is active; abusive use is rate limited.</p>
         </section>
 
         <div class="action-links">
