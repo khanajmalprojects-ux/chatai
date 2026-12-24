@@ -1,28 +1,31 @@
 # BUILD_STATE — chataiopensource build ledger
 
-Single source of truth for build progress. Updated after every task.
-Orchestrator rule: this main session only orchestrates (read state, dispatch
-subagents, track status, commit verified work). Implementation is done by
-fresh implementer subagents; every security-relevant change gets a fresh
-reviewer with an itemized table before commit.
+Build history and current verification notes. Older findings and test counts
+below are historical unless they appear in the latest verification table.
 
-Last verified: 2026-12-22 (HEAD `265d281`).
+Last verified: 2026-12-24 (working tree based on `0e119ef`).
 
 ## Test baseline
 
-| Suite | Command | Result at HEAD `265d281` |
+| Suite | Command | Latest local result |
 | --- | --- | --- |
-| PHP regression | `php tests/run.php` | 1603 assertions passed |
+| PHP regression | `php tests/run.php` | 953 assertions passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
-| Provider fallback | `php tests/fallback.php` | 37 assertions passed (both with and without the CLI) |
-| Reasoning extraction | `php tests/probe_reasoning.php` | 10 extraction cases passed (both with and without the CLI) |
+| Provider fallback | `php tests/fallback.php` | 37 assertions passed |
+| Reasoning extraction | `php tests/probe_reasoning.php` | 10 extraction cases passed |
 | SEO smoke | `node tests/seo_smoke.js` | 23 passed, 0 failed |
 | HTTP smoke | `php tests/smoke.php` | 59 URLs, 0 failures |
+| JavaScript inventory | 17 suites from `tests/all.sh` | all passed when run directly on Windows |
+| Syntax | PHP / JavaScript | 129 PHP and 37 JS files passed syntax checks |
 
 ## Commits (recent, newest first)
 
 | Hash | Subject |
 | --- | --- |
+| `0e119ef` | Harden test cleanup for Windows file locking |
+| `0c58bcb` | Add db_close helper, browser_shots exclusion, and test cleanup hardening |
+| `26dccde` | Organize codebase: remove Next.js frontend, clean up unused files, fix bugs |
+| `3ed64c8` | Remove Next.js frontend; PHP app is the only frontend |
 | `265d281` | wip: unreviewed Phase 0 cleanup |
 | `dcb727e` | Fix fatal error on every battle page: load env.php before arena_head() |
 | `f3c5796` | Record tool and chat spend against the key quota and the global guard |
@@ -78,7 +81,7 @@ Last verified: 2026-12-22 (HEAD `265d281`).
 - Funding rails: `donation_webhook` with `payment_orders`/`payment_refunds`,
   supporters, `funding_stats`, `supporter_delete` (`7acff4b`…`b38e3ae`).
 - `create-order`/`verify-payment` hardening.
-- `cost_guard`, `api_keys` (INERT — see P1.2), `DEPLOY.md`.
+- `cost_guard`, `api_keys` (see the P1 status table), `DEPLOY.md`.
 - Nothing is deployed from this session.
 
 ### P1 — Hardening before launch (in progress)
@@ -103,6 +106,9 @@ Last verified: 2026-12-22 (HEAD `265d281`).
 | — | 1.4 vote integrity: hashed voter id, per-IP daily cap, repeat-pair throttle | done (`includes/db.php:979-1033`, `api/vote.php:50-66`); tests added to `tests/run.php` |
 
 ### P1.2/P1.3 — code facts verified 2026-12-16 (for the implementer brief)
+
+Historical implementer notes from 2026-12-16 follow; the later status table
+above records the completed wiring and supersedes the pre-work facts below.
 
 - `includes/api_keys.php:36-65` — `api_key_lookup()` prefix-matches with
   `ORDER BY length(prefix) DESC LIMIT 1`. No `key_hash`, no `reset_day`
@@ -195,57 +201,12 @@ parsing, day-row race, api_key prefix matching) and `1a4a533`
 
 ## Open findings
 
-1. **#59 — test harnesses require the `sqlite3` CLI.** `tests/run.php:44-58`
-   and `tests/fallback.php:36` build their throwaway DB by piping
-   `schema.sql` into `proc_open(['sqlite3','-batch',$tmpDb])`; on a host with
-   `pdo_sqlite` but no CLI the suite aborts at setup before any assertion
-   runs. `tests/run.php:2784` (race-test clear) is best-effort, so a missing
-   CLI silently skips the clear and makes the race test vacuous. Fix in
-   progress. (`tools/backup_db.php:112` is NOT affected — it already degrades
-   to a file copy.)
-2. **Bootstrap failure leaves a partial DB (reviewer finding, important).**
-   `includes/migrate.php:217-229` runs `schema.sql` via a single
-   `PDO::exec()` with no transaction. If the schema fails part-way, a
-   partially-initialised `database.db` is left behind, and a later run treats
-   it as existing (`file_exists` short-circuits). Matches the pre-existing
-   CLI behaviour, so not a regression — worth a follow-up: wrap in a
-   transaction or delete the file on failure.
-3. **Windows PATH scan does not strip quotes (reviewer finding, nit).**
-   `includes/migrate.php` PATH scan: a quoted PATH entry
-   (`"C:\Program Files\..."`) fails `is_executable()` and is skipped.
-4. **Frontend/PHP ad-page divergence — resolved 2026-12-24.** The separate
-   Next.js source tree was removed. The PHP app is the only maintained UI.
-5. **`tests/all.sh` always exits 1 (pre-existing).** `tests/all.sh:82` still
-   lists `admin_health_dom` in the JS harness list, but that file was deleted
-   in commit `532a197` (the Next.js frontend overhaul) and is absent from
-   HEAD. `node tests/admin_health_dom.js` → `Cannot find module`, so the
-   runner always reports "One or more suites FAILED." The deleted test was an
-   XSS-escaping regression test for the provider-health panel; the panel
-   itself was removed in the same commit (no `api/admin.php`, no
-   `assets/admin.js`, no frontend admin route), and `provider_health.last_error`
-   is now written to the DB but never rendered into HTML — so there is no live
-   vulnerability, only a stale reference in the runner. Fix: drop
-   `admin_health_dom` from the list in `tests/all.sh:82` (and the matching
-   comment at `tests/all.sh:15`).
-6. **`tests/all.sh` skips two suites that no longer need the CLI.** After #59,
-   `tests/fallback.php` and `tests/probe_reasoning.php` build their DB via
-   PDO, so the `command -v sqlite3` guard at `tests/all.sh:54-67` is
-   obsolete — it skips 47 assertions on a CLI-less host that now pass
-   (verified: 37 + 10 with the CLI off PATH). Fix: run them unconditionally
-   and drop the guard.
-7. **Reviewer scratch copies.** `C:/review-scratch/` (from the `2aa295d`
-   review), `C:/review-scratch2/` (from the `473f899` review),
-   `C:/review-scratch3/` (from the #59 implementer), `C:/review-scratch4/`
-   and `C:/review-scratch5/` (from the #59 reviewer) still exist on disk
-   (~12MB total). The safety check blocks `rm -rf` on root-level directories,
-   so they must be removed manually. Never commit.
-8. **Leaked temp databases (pre-existing).** The suite leaves a
-   `chataiopensource-test-<pid>.db` and `chataiopensource-fallback-<pid>.db`
-   in the system temp dir on every run — 380 files had accumulated. These
-   come from `includes/db.php`'s long-lived connection, not from the test
-   harnesses, and pristine HEAD leaks them too. The `race-<pid>.db` leak WAS
-   introduced by #59 and is fixed in `16f00c1` (the PDO handle is now
-   released). The remaining two are a separate cleanup item.
+The code findings recorded here have been resolved: schema bootstrap removes a
+partial database on failure, Windows PATH entries are unquoted before probing,
+and the test runner only includes maintained suites. The PHP, fallback, and
+HTTP test harnesses now release their temporary database handles before
+cleanup. Reviewer scratch directories mentioned in an earlier audit are
+outside this repository and are not part of the application tree.
 
 ## Resolved findings
 

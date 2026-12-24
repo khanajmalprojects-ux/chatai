@@ -205,27 +205,17 @@ Models are ranked using an Elo rating system with the following rules:
 - **Vote feedback:** After voting you can tag reasons (e.g. "More coherent", "Fewer made-up
   facts"). Reason choices come from the `vote_reasons` table and are stored against the voted battle.
 
-## Design & motion
+## Frontend assets
 
 Public pages render through PHP. `includes/shell.php` calls `arena_head()` and
-loads the stylesheets in order: `assets/style.css`, `polish.css`,
-`responsive.css`, `tokens.css`, `base.css`, then `lumen-apply.css`. The last
-sheet contains the current visual theme; `polish.css` remains a separate layer
-with checks in `tests/polish_css.js`. Shared browser behavior lives in
-`assets/app.js` and page-specific scripts live in `assets/`.
+loads stylesheets in this order: `assets/style.css`, `assets/polish.css`,
+`assets/responsive.css`, `assets/tokens.css`, `assets/base.css`, and
+`assets/lumen-apply.css`. The last sheet contains the current visual theme.
+Shared browser behavior lives in `assets/app.js`; page-specific scripts also
+live in `assets/`.
 
-`assets/lumen-apply.css` is the current theme layer and loads last. The legacy
-`assets/polish.css` layer remains under regression checks.
-
-Motion and accessibility fallbacks are covered by the CSS suites. Shared theme,
-layout, responsive behavior, and visual overrides are kept in separate files so
-each layer has a clear role.
-
-## Responsive
-
-Responsive rules live in `assets/responsive.css`. The CSS suites check
-stylesheet wiring, reduced-motion behavior, responsive breakpoints, and dead
-selectors after class changes.
+The CSS suites check stylesheet wiring, reduced-motion behavior, responsive
+breakpoints, and dead selectors after class changes.
 
 ## Site chrome
 

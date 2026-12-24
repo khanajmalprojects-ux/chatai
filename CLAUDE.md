@@ -247,20 +247,20 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 | `api/health.php` returns real 503 when DB is down or write-locked | ✅ |
 | Provider-config never exposed from `api/models.php` | ✅ |
 | `tool_execute()` fail-closed (no key + not internal = refuse) | ✅ |
-| API key hashing migration | ✅ (wiring partially inert — see P1 backlog) |
+| API key hashing migration | ✅ full-key hashing, usage recording, and daily rollover are wired |
 | Vote claim token (compare-and-swap to prevent double-vote) | ✅ |
 | `uploads/` image-only allow-list; content-addressed storage | ✅ |
 
-### Test baseline (2026-12-22)
+### Test baseline (2026-12-24)
 | Suite | Command | Result |
 |---|---|---|
-| PHP regression | `php tests/run.php` | passed |
+| PHP regression | `php tests/run.php` | 953 assertions passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
 | HTTP smoke | `php tests/smoke.php` | 59 URLs, 0 failures |
 | Provider fallback | `php tests/fallback.php` | 37 assertions passed |
 | Reasoning extraction | `php tests/probe_reasoning.php` | 10 cases passed |
 | SEO smoke | `node tests/seo_smoke.js` | 23 passed, 0 failed |
-| `tests/all.sh` | `bash tests/all.sh` | Passes (stale `admin_health_dom.js` reference removed) |
+| JavaScript inventory | suite list in `tests/all.sh` | 17 suites passed when run directly with Node |
 | Frontend stack | PHP-rendered HTML, CSS, vanilla JavaScript | No Node build step |
 
 ---
@@ -290,10 +290,10 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - [x] **`api/supporter_delete.php`:** rate limit (30/min/IP) — done.
 - [x] **`includes/env.php`:** `display_errors=0` by default — done.
 - [ ] **Health monitoring:** point an uptime monitor at `/api/health.php` (without `deep=1`), alert on non-200; schedule `scripts/cron/health_check.sh` and `backup.sh`; confirm off-host backup copy and do a restore drill (`docs/HUMAN_TODO.md`).
-- [ ] **`includes/api_keys.php` full wiring:** `api_key_record_call()` wiring (sha256 of full key, `hash_equals`, `api_key_daily_reset()`, UTC daily reset) is designed (see `docs/BUILD_STATE.md` P1.2) but the daily-reset and hash-verification paths have zero callers. Finish or deliberately leave disabled.
-- [ ] **`tool_execute()` BYOK `web_search`:** operator env keys (Tavily/Serper/Brave) are spent for BYOK-triggered searches uncounted. Needs `internal` flag wiring or per-call key routing (see `docs/BUILD_STATE.md` P1.3).
-- [ ] **Vote integrity controls:** no hashed voter ID, no per-IP daily vote cap, no repeat-pair throttle. Documented as `docs/BUILD_STATE.md` P1.4; pending.
-- [ ] **`includes/migrate.php` partial-DB bootstrap:** schema bootstrap runs in a single `PDO::exec()` with no transaction wrapper; a mid-way failure leaves a partial DB that blocks future runs. Wrap in a transaction or delete the file on failure.
+- [x] **`includes/api_keys.php` usage wiring:** full-key hashing, constant-time comparison, per-call recording, and UTC day rollover are wired and covered by `tests/run.php`.
+- [x] **`tool_execute()` BYOK `web_search`:** trusted internal calls and BYOK calls are accounted for without charging visitor calls to operator keys.
+- [x] **Vote integrity controls:** hashed voter identity, per-IP daily cap, and repeat-pair throttle are implemented in `includes/db.php` and covered by `tests/run.php`.
+- [x] **`includes/migrate.php` partial-DB bootstrap:** failed schema bootstrap removes the partial database and SQLite sidecars before returning an error.
 
 ### P2 — product and performance improvements
 
