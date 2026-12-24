@@ -74,7 +74,7 @@ if command -v node >/dev/null 2>&1; then
     # so they take their arguments differently.
     # NOTE: admin_health_dom.js was removed in commit 532a197 (the Next.js
     # frontend overhaul). It is intentionally absent from this list.
-    for harness in leaderboard_dom direct_dom vote_gate_dom polish_css responsive_css stream_dom practice_smoke sandbox_smoke threads_smoke reveal_facts_smoke seo_smoke rewards_smoke monetize_smoke notify_smoke code_blocks_smoke; do
+    for harness in leaderboard_dom direct_dom vote_gate_dom polish_css responsive_css stream_dom practice_smoke sandbox_smoke threads_smoke reveal_facts_smoke seo_smoke rewards_smoke monetize_smoke notify_smoke code_blocks_smoke chatfx_smoke; do
         if ! node "tests/${harness}.js"; then
             status=1
         fi

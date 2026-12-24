@@ -4,7 +4,7 @@ arena_head(
     'Side-by-Side — chataiopensource.com',
     'Compare two named models on the same prompt. Side-by-side preferences are saved but do not change Elo.',
     'page-battle',
-    ['assets/response.js', 'assets/compare.js', 'assets/feedback.js', 'assets/style-control.js'],
+    ['assets/response.js', 'assets/chatfx.js', 'assets/compare.js', 'assets/feedback.js', 'assets/style-control.js'],
     'compare'
 );
 arena_sidebar('compare');
@@ -91,7 +91,7 @@ arena_sidebar('compare');
 
                     <div class="battle-turns" id="compare-turns"></div>
 
-                    <section class="followup-section" id="compare-followup-section" aria-labelledby="compare-followup-title">
+                    <section class="followup-section" id="compare-followup-section" aria-labelledby="compare-followup-title" hidden>
                         <div class="followup-heading">
                             <div>
                                 <h2 id="compare-followup-title">Continue the comparison</h2>
@@ -119,24 +119,28 @@ arena_sidebar('compare');
                             <p class="vote-consent">By voting you consent to your comparison being used to improve model rankings. No personal data is stored with your vote.</p>
                         </div>
                         <div class="vote-grid">
-                            <button class="vote-button" type="button" data-vote="a">
+                            <button class="vote-button" type="button" data-vote="a" aria-keyshortcuts="1">
                                 <span class="vote-choice">A</span>
-                                <span><strong>A is better</strong><small>Clearer and more helpful</small></span>
+                                <span class="vote-copy"><strong>A is better</strong> <small>Clearer and more helpful</small></span>
+                                <span class="keyboard-hint">1</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
-                            <button class="vote-button" type="button" data-vote="tie">
+                            <button class="vote-button" type="button" data-vote="tie" aria-keyshortcuts="2">
                                 <span class="vote-choice"><svg aria-hidden="true"><use href="assets/icons.svg#icon-equal"></use></svg></span>
-                                <span><strong>It’s a tie</strong><small>Equally good responses</small></span>
+                                <span class="vote-copy"><strong>It’s a tie</strong> <small>Equally good responses</small></span>
+                                <span class="keyboard-hint">2</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
-                            <button class="vote-button" type="button" data-vote="b">
+                            <button class="vote-button" type="button" data-vote="b" aria-keyshortcuts="3">
                                 <span class="vote-choice">B</span>
-                                <span><strong>B is better</strong><small>Clearer and more helpful</small></span>
+                                <span class="vote-copy"><strong>B is better</strong> <small>Clearer and more helpful</small></span>
+                                <span class="keyboard-hint">3</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
-                            <button class="vote-button vote-both-bad" type="button" data-vote="both_bad">
+                            <button class="vote-button vote-both-bad" type="button" data-vote="both_bad" aria-keyshortcuts="4">
                                 <span class="vote-choice"><svg aria-hidden="true"><use href="assets/icons.svg#icon-alert"></use></svg></span>
-                                <span><strong>Both are bad</strong><small>Neither response is useful</small></span>
+                                <span class="vote-copy"><strong>Both are bad</strong> <small>Neither response is useful</small></span>
+                                <span class="keyboard-hint">4</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
                         </div>

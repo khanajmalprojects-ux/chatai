@@ -90,11 +90,18 @@
     const showWorkspace = () => {
         els.setup.hidden = true;
         els.workspace.hidden = false;
+        // Thinking phase: only turns + status are visible.
+        if (els.followupSection) els.followupSection.hidden = true;
+        if (els.votePanel) els.votePanel.hidden = true;
+        if (els.result) els.result.hidden = true;
     };
 
     const showSetup = () => {
         els.setup.hidden = false;
         els.workspace.hidden = true;
+        if (els.followupSection) els.followupSection.hidden = true;
+        if (els.votePanel) els.votePanel.hidden = true;
+        if (els.result) els.result.hidden = true;
     };
 
     const renderTurn = (turnNumber, prompt) => {
@@ -137,6 +144,7 @@
         if (els.votePanel) els.votePanel.hidden = true;
         setVoteEnabled(true);
         if (els.result) els.result.hidden = true;
+        if (els.followupSection) els.followupSection.hidden = true;
         setMessage(els.message, '');
         setMessage(els.voteMessage, '');
         els.selectA.disabled = false;
@@ -210,6 +218,7 @@
             }
             state.battleId = data.battle_id;
             els.votePanel.hidden = false;
+            if (els.followupSection) els.followupSection.hidden = false;
             setVoteEnabled(true);
 
             // Let the server's resolution win for the rest of the conversation.
@@ -238,6 +247,9 @@
                 els.selectA.disabled = false;
                 els.selectB.disabled = false;
                 showSetup();
+            } else if (state.battleId) {
+                if (els.followupSection) els.followupSection.hidden = false;
+                if (els.votePanel) els.votePanel.hidden = false;
             }
         } finally {
             setBusy(false);
@@ -261,6 +273,7 @@
             };
             if (els.resultSummary) els.resultSummary.textContent = summaries[result.winner || winner] || result.message || 'Preference saved.';
             els.votePanel.hidden = true;
+            if (els.followupSection) els.followupSection.hidden = true;
             els.result.hidden = false;
             els.result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             R.toast(result.ranked ? 'Preference saved' : 'Unranked preference saved');
@@ -309,7 +322,7 @@
             ['titleA', 'compare-title-a'], ['titleB', 'compare-title-b'], ['status', 'compare-status'],
             ['statusText', 'compare-status-text'], ['turns', 'compare-turns'], ['turnCount', 'compare-turn-count'],
             ['followupForm', 'compare-followup-form'], ['followupInput', 'compare-followup-input'],
-            ['followupSend', 'compare-followup-send'], ['votePanel', 'compare-vote-panel'],
+            ['followupSend', 'compare-followup-send'], ['followupSection', 'compare-followup-section'], ['votePanel', 'compare-vote-panel'],
             ['voteMessage', 'compare-vote-message'], ['result', 'compare-result'],
             ['resultSummary', 'compare-result-summary'], ['resultNew', 'compare-result-new'], ['newButton', 'compare-new']
         ].forEach(([key, id]) => {

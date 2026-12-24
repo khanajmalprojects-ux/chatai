@@ -156,3 +156,8 @@ if (!env_bool('CHATAIOPS_DEBUG', false)) {
     @ini_set('display_errors', '0');
     @ini_set('display_startup_errors', '0');
 }
+
+// Never expose the PHP version in any response (pages, APIs, MCP, proxy).
+if (!headers_sent()) {
+    @header_remove('X-Powered-By');
+}

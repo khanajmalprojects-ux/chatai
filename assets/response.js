@@ -254,7 +254,8 @@
                 navigator.clipboard.writeText(codeText).then(
                     () => {
                         copy.textContent = 'Copied';
-                        window.setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+                        copy.classList.add('is-copied');
+                        window.setTimeout(() => { copy.textContent = 'Copy'; copy.classList.remove('is-copied'); }, 1500);
                     },
                     () => { copy.textContent = 'Copy failed'; }
                 );
@@ -410,13 +411,19 @@
         const stat = document.createElement('span');
         stat.className = 'panel-stat';
         stat.textContent = '…';
+        const speak = document.createElement('button');
+        speak.type = 'button';
+        speak.className = 'copy-button panel-action speak-button';
+        speak.hidden = true;
+        speak.setAttribute('aria-label', 'Read response aloud');
+        speak.appendChild(svgIcon('volume'));
         const copy = document.createElement('button');
         copy.type = 'button';
-        copy.className = 'copy-button';
+        copy.className = 'copy-button panel-action';
         copy.hidden = true;
         copy.setAttribute('aria-label', copyLabel || 'Copy response');
         copy.appendChild(svgIcon('copy'));
-        actions.append(stat, copy);
+        actions.append(stat, speak, copy);
         header.append(identity, actions);
 
         const body = document.createElement('div');
@@ -430,7 +437,15 @@
             if (!textToCopy) return;
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(textToCopy).then(
-                    () => toast('Response copied'),
+                    () => {
+                        copy.classList.add('is-copied');
+                        copy.replaceChildren(svgIcon('check'));
+                        toast('Response copied');
+                        window.setTimeout(() => {
+                            copy.classList.remove('is-copied');
+                            copy.replaceChildren(svgIcon('copy'));
+                        }, 1500);
+                    },
                     () => toast('Copy failed — select the text manually', 'error')
                 );
             } else {
@@ -438,7 +453,28 @@
             }
         });
 
-        return { panel, body, stat, copy };
+        speak.addEventListener('click', () => {
+            const speech = window.speechSynthesis;
+            if (!speech || typeof window.SpeechSynthesisUtterance !== 'function') {
+                toast('Read aloud is unavailable in this browser', 'error');
+                return;
+            }
+            if (speak.classList.contains('is-speaking')) {
+                speech.cancel();
+                speak.classList.remove('is-speaking');
+                return;
+            }
+            const textToSpeak = body.dataset.rawText || body.innerText || '';
+            if (!textToSpeak.trim()) return;
+            speech.cancel();
+            const utterance = new window.SpeechSynthesisUtterance(textToSpeak.slice(0, 6000));
+            utterance.onend = () => speak.classList.remove('is-speaking');
+            utterance.onerror = () => speak.classList.remove('is-speaking');
+            speak.classList.add('is-speaking');
+            speech.speak(utterance);
+        });
+
+        return { panel, body, stat, copy, speak };
     };
 
     const SAFE_MEDIA_SRC = /^(https:\/\/|data:(image|video)\/[a-z+]+;base64,)/i;
@@ -471,32 +507,80 @@
         body.prepend(wrap);
     };
 
+    const citationHost = (url) => {
+        try {
+            return new URL(url).hostname.replace(/^www\./, '');
+        } catch (_) {
+            return '';
+        }
+    };
+
+    // Horizontal source rail above the answer. Each numbered pill shows a
+    // hover/focus preview card with the source title, host and snippet.
     const renderCitationNodes = (body, citations) => {
-        const list = Array.isArray(citations) ? citations : [];
+        const list = (Array.isArray(citations) ? citations : [])
+            .filter((c) => c && typeof c.url === 'string' && SAFE_PROTOCOL.test(c.url))
+            .slice(0, 5);
         if (!list.length) return;
-        const details = document.createElement('details');
-        details.className = 'citations';
-        const summary = document.createElement('summary');
-        summary.textContent = `Sources (${Math.min(list.length, 5)})`;
-        details.appendChild(summary);
-        const ol = document.createElement('ol');
-        list.slice(0, 5).forEach((c) => {
-            const li = document.createElement('li');
-            const a = document.createElement('a');
-            a.href = c.url || '#';
-            a.textContent = c.title || c.url || 'Source';
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            li.appendChild(a);
+        const rail = document.createElement('div');
+        rail.className = 'source-rail';
+        rail.setAttribute('aria-label', 'Sources');
+        list.forEach((c, index) => {
+            const wrap = document.createElement('span');
+            wrap.className = 'source-item';
+            const pill = document.createElement('a');
+            pill.className = 'source-pill';
+            pill.href = c.url;
+            pill.target = '_blank';
+            pill.rel = 'noopener noreferrer nofollow';
+            const num = document.createElement('span');
+            num.className = 'source-num';
+            num.textContent = String(index + 1);
+            const host = document.createElement('span');
+            host.className = 'source-host';
+            host.textContent = citationHost(c.url) || 'source';
+            pill.append(num, host);
+
+            const pop = document.createElement('span');
+            pop.className = 'source-pop';
+            pop.setAttribute('role', 'tooltip');
+            const popTitle = document.createElement('strong');
+            popTitle.textContent = c.title || c.url;
+            const popHost = document.createElement('small');
+            popHost.textContent = citationHost(c.url);
+            pop.append(popTitle, popHost);
             if (c.snippet) {
-                const small = document.createElement('small');
-                small.textContent = ` — ${c.snippet}`;
-                li.appendChild(small);
+                const snippet = document.createElement('span');
+                snippet.textContent = String(c.snippet).slice(0, 220);
+                pop.appendChild(snippet);
             }
-            ol.appendChild(li);
+            wrap.append(pill, pop);
+            rail.appendChild(wrap);
         });
-        details.appendChild(ol);
-        body.appendChild(details);
+        body.prepend(rail);
+    };
+
+    // Follow-up suggestion chips below an answer. Clicking a chip calls onPick
+    // with the prompt text so the page can fill or send it.
+    const renderFollowUps = (host, prompts, onPick) => {
+        const list = (Array.isArray(prompts) ? prompts : [])
+            .filter((p) => typeof p === 'string' && p.trim())
+            .slice(0, 3);
+        if (!host || !list.length) return null;
+        const wrap = document.createElement('div');
+        wrap.className = 'followup-chips';
+        list.forEach((prompt) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'followup-chip';
+            chip.textContent = prompt;
+            chip.addEventListener('click', () => {
+                if (typeof onPick === 'function') onPick(prompt);
+            });
+            wrap.appendChild(chip);
+        });
+        host.appendChild(wrap);
+        return wrap;
     };
 
     // Render an agent's tool-use trace as a collapsible accordion. The steps
@@ -526,9 +610,14 @@
         body.appendChild(details);
     };
 
-    const fillResponsePanel = ({ body, stat, copy }, { text = '', error = '', ms = 0, images = [], citations = [], steps = [] } = {}) => {
+    const fillResponsePanel = ({ body, stat, copy, speak }, { text = '', error = '', ms = 0, images = [], citations = [], steps = [] } = {}) => {
         if (stat) stat.textContent = Number(ms) ? formatDuration(ms) : '';
         if (copy) copy.hidden = !text;
+        if (speak) {
+            const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window
+                && typeof window.SpeechSynthesisUtterance === 'function';
+            speak.hidden = !text || !String(text).trim() || !canSpeak;
+        }
         if (error || (!text && !(Array.isArray(images) && images.length))) {
             body.replaceChildren(createErrorState(error));
             return;
@@ -567,6 +656,7 @@
         formatDuration,
         autoResize,
         renderMarkdown,
+        renderFollowUps,
         createResponsePanel,
         fillResponsePanel,
         setResponseIdentity

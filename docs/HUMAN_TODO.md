@@ -26,6 +26,28 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [ ] **Verify mock mode still works** (`local://mock`) and that live mode works
       with the host's provider keys.
 
+## 1a. Live audit blockers (2026-12-24)
+
+- [ ] **Fix apex DNS.** `https://chataiopensource.com` resolves to Vercel
+      (`64.29.17.1`) and returns HTTP 403 Vercel Security Challenge, while
+      `https://www.chataiopensource.com` is healthy on Hostinger. Change the
+      apex `A` record in Hostinger hPanel to Hostinger's IP (or remove the
+      Vercel record), then point apex and `www` at the same host. Canonical
+      links, `sitemap.xml` and `robots.txt` use the apex, so the site is
+      currently advertising a broken origin.
+- [ ] **Set Razorpay keys on the host.** Live `/support.php` has no
+      `RAZORPAY_KEY_ID` in the page and hides the payment forms, so the $1
+      donation cannot be paid. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
+      `RAZORPAY_WEBHOOK_SECRET` in the host `.env` (not in git). Until then the
+      page shows "Online payment is temporarily unavailable."
+- [ ] **Deploy `mcp.php`, `mcp-server/` and `.well-known/mcp/server-card.json`.**
+      Live `/mcp` returned 404 while the live server card advertises
+      `https://www.chataiopensource.com/mcp` (and an older 4-tool list).
+      `scripts/deploy.sh` now checks for `mcp.php`, `mcp-server` and `.well-known`.
+- [ ] **Confirm SSH/FTP deploy access works.** Ports 22/65002/2222 to the host
+      timed out from the audit machine; deploy with hPanel File Manager or
+      restore SSH access before running `scripts/deploy.sh`.
+
 ## 2. Payments (Razorpay)
 
 - [ ] **Create a Razorpay test-mode account** and put the test keys in the host

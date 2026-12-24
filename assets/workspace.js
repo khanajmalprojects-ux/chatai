@@ -12,8 +12,15 @@
         threadId: null,        // current thread id
         busy: false,
         models: [],            // roster used for the two selects
-        turnSeq: 0
+        turnSeq: 0,
+        follow: true           // auto-follow streaming output while near the bottom
     };
+
+    const FOLLOW_UPS = [
+        'Explain that in simpler terms',
+        'Give a concrete example',
+        'List the key points briefly'
+    ];
 
     const $ = (id) => document.getElementById(id);
     const els = {};
@@ -21,7 +28,7 @@
     const cacheElements = () => {
         ['thread-new', 'thread-list', 'thread-empty', 'thread-title', 'thread-subtitle',
             'ws-model-a', 'ws-model-b', 'ws-timeline', 'ws-empty', 'ws-form',
-            'ws-input', 'ws-send', 'ws-message'
+            'ws-input', 'ws-send', 'ws-message', 'ws-scroll-bottom', 'ws-starters'
         ].forEach((id) => {
             els[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = $(id);
         });
@@ -155,12 +162,25 @@
         return turn;
     };
 
+    const setScrollPill = (visible) => {
+        if (els.wsScrollBottom) els.wsScrollBottom.hidden = !visible;
+    };
+
     const scrollTimeline = (smooth = true) => {
         if (!els.wsTimeline) return;
-        els.wsTimeline.scrollTop = els.wsTimeline.scrollHeight;
         if (smooth) {
             els.wsTimeline.scrollTo({ top: els.wsTimeline.scrollHeight, behavior: 'smooth' });
+        } else {
+            els.wsTimeline.scrollTop = els.wsTimeline.scrollHeight;
         }
+        state.follow = true;
+        setScrollPill(false);
+    };
+
+    // While output streams, follow the bottom only if the visitor has not
+    // scrolled up. Scrolling up pauses following and reveals the pill.
+    const streamScroll = () => {
+        if (state.follow) scrollTimeline(false);
     };
 
     const renderAssistantBubble = (side) => {
@@ -190,6 +210,12 @@
 
     const hideEmptyState = () => {
         if (els.wsEmpty) els.wsEmpty.hidden = true;
+        if (els.wsStarters) els.wsStarters.hidden = true;
+    };
+
+    const showEmptyState = () => {
+        if (els.wsEmpty) els.wsEmpty.hidden = false;
+        if (els.wsStarters) els.wsStarters.hidden = false;
     };
 
     const clearTimeline = () => {
@@ -282,7 +308,8 @@
         state.threadId = null;
         clearTimeline();
         if (els.threadTitle) els.threadTitle.textContent = 'New chat';
-        if (els.wsEmpty) els.wsEmpty.hidden = false;
+        showEmptyState();
+        setScrollPill(false);
         if (els.wsInput) els.wsInput.value = '';
         setMessage('');
         if (els.threadList) els.threadList.querySelectorAll('.thread-item').forEach((n) => n.classList.remove('is-active'));
@@ -308,10 +335,12 @@
         setMessage('');
         hideEmptyState();
 
-        renderUserBubble(prompt);
+        const turnEl = renderUserBubble(prompt);
         scrollTimeline(false);
         const { holder: hA, body: bA, raw: rA } = renderAssistantBubble('a');
         const { holder: hB, body: bB, raw: rB } = renderAssistantBubble('b');
+        if (rA) rA.classList.add('is-streaming');
+        if (rB) rB.classList.add('is-streaming');
 
         try {
             await ensureThread();
@@ -320,11 +349,15 @@
 
             const stream = (model, holder, body, raw) => {
                 const onToken = (_side, text) => {
-                    if (raw && text) raw.textContent += text;
+                    if (raw && text) {
+                        raw.textContent += text;
+                        streamScroll();
+                    }
                 };
                 return R.apiFetchStream('api/chat.php', { mode: 'direct', model_id: model.id, prompt }, onToken)
                     .then((data) => {
                         const turn = (data && data.turn) || {};
+                        if (raw) raw.classList.remove('is-streaming');
                         const text = turn.response_a || '';
                         if (typeof R.fillResponsePanel === 'function') {
                             R.fillResponsePanel({ body }, {
@@ -350,12 +383,20 @@
                 logMessage('assistant', outA.text, `${modelA.name} (A)`),
                 logMessage('assistant', outB.text, `${modelB.name} (B)`)
             ]);
-            scrollTimeline();
+            if (typeof R.renderFollowUps === 'function') {
+                R.renderFollowUps(turnEl, FOLLOW_UPS, (text) => {
+                    if (!els.wsInput) return;
+                    els.wsInput.value = text;
+                    els.wsInput.focus();
+                });
+            }
+            if (state.follow) scrollTimeline();
             loadThreads();
         } catch (error) {
             const msg = error.message || 'Something went wrong.';
             for (const { holder, body, raw } of [{ holder: hA, body: bA, raw: rA }, { holder: hB, body: bB, raw: rB }]) {
                 holder.querySelector('.ws-msg-model').textContent = 'Error';
+                if (raw) raw.classList.remove('is-streaming');
                 if (typeof R.fillResponsePanel === 'function') {
                     R.fillResponsePanel({ body }, { text: '', error: msg });
                 } else {
@@ -394,6 +435,24 @@
                 }
             });
         }
+        if (els.wsTimeline) {
+            els.wsTimeline.addEventListener('scroll', () => {
+                const gap = els.wsTimeline.scrollHeight - els.wsTimeline.scrollTop - els.wsTimeline.clientHeight;
+                const nearBottom = gap < 48;
+                state.follow = nearBottom;
+                setScrollPill(!nearBottom && els.wsTimeline.scrollHeight > els.wsTimeline.clientHeight + 80);
+            });
+        }
+        if (els.wsScrollBottom) {
+            els.wsScrollBottom.addEventListener('click', () => scrollTimeline(true));
+        }
+        document.querySelectorAll('.starter-card').forEach((card) => {
+            card.addEventListener('click', () => {
+                if (!els.wsInput) return;
+                els.wsInput.value = card.dataset.prompt || card.textContent.trim();
+                els.wsInput.focus();
+            });
+        });
     };
 
     if (document.readyState === 'loading') {

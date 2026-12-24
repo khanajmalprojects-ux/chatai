@@ -4,7 +4,7 @@ arena_head(
     'Direct Chat — chataiopensource.com',
     'Talk directly to one named model. Direct chats are unranked and never affect the leaderboard.',
     'page-battle',
-    ['assets/response.js', 'assets/direct.js', 'assets/style-control.js'],
+    ['assets/response.js', 'assets/chatfx.js', 'assets/direct.js', 'assets/style-control.js'],
     'direct'
 );
 arena_sidebar('direct');
@@ -61,6 +61,25 @@ arena_sidebar('direct');
                         </div>
                     </form>
                     <div class="form-message" id="direct-message" role="alert" hidden></div>
+
+                    <div class="starter-bento" id="direct-starters" aria-label="Starter prompts">
+                        <button class="starter-card" type="button" data-prompt="Explain how HTTPS keeps a connection private, in plain words.">
+                            <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-shield"></use></svg></span>
+                            <span><strong>Explain a concept</strong> <small>Plain words, no jargon</small></span>
+                        </button>
+                        <button class="starter-card" type="button" data-prompt="Write a small JavaScript function that debounces another function.">
+                            <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-code"></use></svg></span>
+                            <span><strong>Write some code</strong> <small>With a short explanation</small></span>
+                        </button>
+                        <button class="starter-card" type="button" data-prompt="Draft a friendly follow-up email after a job interview.">
+                            <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-message"></use></svg></span>
+                            <span><strong>Draft a message</strong> <small>Ready to edit and send</small></span>
+                        </button>
+                        <button class="starter-card" type="button" data-prompt="Compare the pros and cons of SQLite and PostgreSQL in a table.">
+                            <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-columns"></use></svg></span>
+                            <span><strong>Compare options</strong> <small>Side-by-side table</small></span>
+                        </button>
+                    </div>
                 </section>
 
                 <section class="battle-workspace" id="direct-workspace" aria-label="Direct chat" hidden>

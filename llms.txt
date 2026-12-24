@@ -45,8 +45,10 @@ A $1 (₹83) donation to thank the developer gives 30 days of unlimited web chat
 
 ## MCP
 
-- Server Card: https://www.chataiopensource.com/.well-known/mcp/server-card.json
-- WebMCP tools registered on page load: start_battle, vote_battle, get_leaderboard, get_model
+- MCP endpoint (Streamable HTTP, JSON-RPC 2.0, Bearer key): https://chataiopensource.com/mcp
+- Server Card: https://chataiopensource.com/.well-known/mcp/server-card.json
+- MCP tools: list_models, leaderboard, get_model, battle, vote, agent_run, sandbox_build, model_route
+- WebMCP tools registered on page load (in-browser agents): list_models, get_leaderboard, open_battle
 
 ## Structured Data
 

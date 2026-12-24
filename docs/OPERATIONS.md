@@ -68,7 +68,7 @@ See `.env.example` for the full list. Key ones:
 ## Security
 
 - Never commit `.env`, `database.db`, or provider keys.
-- `mcp-server/` is blocked from HTTP (404) — it is a CLI/dev tool.
+- `mcp-server/` is blocked from direct HTTP access (404). The public `POST /mcp` endpoint is routed through root `mcp.php` (Apache/LiteSpeed) or `router.php` (local dev) to `mcp-server/index.php`.
 - `includes/`, `migrations/`, `tools/`, `tests/`, `scripts/`, `backups/`,
   `docs/` must all return 403/404 over HTTP.
 - Razorpay webhooks are HMAC-SHA256 verified; fail-closed if secret unset.

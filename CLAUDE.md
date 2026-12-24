@@ -89,14 +89,15 @@ Key flows:
 **No `.bak` files in `includes/`.** The former `llm.php.bak`, `tools.php.bak`, and `websearch.php.bak` have been removed.
 
 ### `assets/` — frontend
-**JS:** `app.js` (shell: theme, sidebar, collapse, history, command search, consent), `script.js` (battle flow), `response.js`, `compare.js`, `direct.js`, `model.js`, `leaderboard.js`, `workspace.js`, `sandbox.js`, `rewards.js`, `agent.js`, `notify.js`, `style-control.js`, `feedback.js`, `search.js`, `share.js`, `model-explorer.js`, `razorpay.js`.
+**JS:** `app.js` (shell: theme, sidebar, collapse, history, command search, consent), `script.js` (battle flow), `response.js`, `compare.js`, `direct.js`, `model.js`, `leaderboard.js`, `workspace.js`, `sandbox.js`, `rewards.js`, `agent.js`, `notify.js`, `style-control.js`, `feedback.js`, `search.js`, `share.js`, `model-explorer.js`, `razorpay.js`, `chatfx.js` (modern-chat enhancer: scroll-to-bottom pill, code-block Preview, battle speak/copy-morph, workspace message actions — loaded on battle/direct/compare/workspace pages). `chatfx.css` is the last-loaded stylesheet (streaming caret, source rail, follow-up chips, composer focus ring).
 
 **CSS (load order matters, last wins):**
 1. `style.css` — base system, tokens, layout.
 2. `polish.css` — legacy additive design layer (aurora, spectrum rings, glass). Pinned by `tests/polish_css.js` — do not strip its required features.
 3. `responsive.css` — breakpoint behavior.
 4. `assets/tokens.css` + `assets/base.css` — Hallmark scaffold.
-5. `assets/lumen-apply.css` — **current design layer**, loaded last.
+5. `assets/lumen-apply.css` — **current design layer**.
+6. `assets/chatfx.css` — modern-chat layer, loaded last (streaming caret, source rail, follow-up chips, code preview, composer focus ring, scroll pill, workspace action row).
 
 Other assets: `favicon.svg`, `icons.svg`.
 
@@ -105,7 +106,7 @@ Other assets: `favicon.svg`, `icons.svg`.
 - `polish_css.js` — node static checks for CSS layers (**35 assertions**).
 - `smoke.php` — HTTP smoke test against a scratch DB + `php -S` (59 URLs, expected statuses, PHP diagnostic scan).
 - `fallback.php`, `probe_reasoning.php` — provider fallback / reasoning parsing suites. Both build throwaway DB via PDO (no sqlite3 CLI required).
-- JS suites: `threads_smoke.js`, `sandbox_smoke.js`, `rewards_smoke.js`, `monetize_smoke.js`, `seo_smoke.js`, `notify_smoke.js`, `reveal_facts_smoke.js`, `practice_smoke.js`, `code_blocks_smoke.js`, `responsive_css.js`, `style-control.test.js`, `feedback.test.js`, plus DOM harnesses (`direct_dom.js`, `leaderboard_dom.js`, `vote_gate_dom.js`, `stream_dom.js`).
+- JS suites: `threads_smoke.js`, `sandbox_smoke.js`, `rewards_smoke.js`, `monetize_smoke.js`, `seo_smoke.js`, `notify_smoke.js`, `reveal_facts_smoke.js`, `practice_smoke.js`, `code_blocks_smoke.js`, `chatfx_smoke.js`, `responsive_css.js`, `style-control.test.js`, `feedback.test.js`, plus DOM harnesses (`direct_dom.js`, `leaderboard_dom.js`, `vote_gate_dom.js`, `stream_dom.js`).
 - `all.sh` — runs every suite (skips JS if node is missing). **Fixed 2026-12-22:** removed stale `admin_health_dom.js` reference (deleted in commit `532a197`) and removed obsolete sqlite3-CLI guard for `probe_reasoning`/`fallback` (both now run unconditionally).
 - `list_openrouter.php`, `list_or_free.php`, `probe_providers.php`, `undefined_fns.php` — dev probes.
 

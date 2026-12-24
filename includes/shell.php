@@ -26,7 +26,7 @@ if (!defined('ASSET_VERSION')) {
     // Bump when CSS/JS assets change so browsers drop cached copies. A single
     // constant keeps every asset on the same release stamp instead of a handful
     // of hand-edited ?v=N markers.
-    define('ASSET_VERSION', '6');
+    define('ASSET_VERSION', '7');
 }
 
 if (!function_exists('arena_asset')) {
@@ -213,9 +213,10 @@ if (!function_exists('arena_ad_deferred')) {
             . '<script nonce="' . csp_nonce() . '">'
             . '(function(){'
             . 'var c=null;try{c=localStorage.getItem("arena-consent");}catch(e){}'
+            . 'var injected=false;'
             . 'function inject(){'
-            . 'var t=document.getElementById("ad-templates"),h=document.head;'
-            . 'if(!t||!h)return;'
+            . 'if(injected)return;var t=document.getElementById("ad-templates"),h=document.head;'
+            . 'if(!t||!h)return;injected=true;'
             . 'Array.prototype.slice.call(t.content.querySelectorAll("script")).forEach(function(s){'
             . 'var n=document.createElement("script");'
             . 'for(var i=0;i<s.attributes.length;i++){var a=s.attributes[i];n.setAttribute(a.name,a.value);}'
@@ -325,7 +326,8 @@ if (!function_exists('arena_head')) {
                     'logo' => $siteRoot . '/assets/favicon.svg',
                     'description' => 'A self-hosted, open-source platform for comparing AI models through blind, anonymous battles.',
                     'sameAs' => [
-                        'https://github.com/chataiopensource/chataiopensource',
+                        'https://github.com/sponsors/me',
+                        $siteRoot . '/funding.php',
                     ],
                     'contactPoint' => [
                         [
@@ -395,6 +397,7 @@ if (!function_exists('arena_head')) {
     <meta property="og:site_name" content="chataiopensource.com">
     <meta property="og:title" content="<?= $escTitle ?>">
     <meta property="og:description" content="<?= $escDescription ?>">
+    <meta property="og:url" content="<?= arena_escape($canonical) ?>">
     <?php if ($ogImage !== null): ?>
     <meta property="og:image" content="<?= arena_escape($ogImage) ?>">
     <?php endif; ?>
@@ -423,6 +426,7 @@ if (!function_exists('arena_head')) {
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/tokens.css')) ?>">
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/base.css')) ?>">
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/lumen-apply.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/chatfx.css')) ?>">
     <script src="<?= arena_escape(arena_asset('assets/app.js')) ?>" defer></script>
     <?= $extra ?><?= $deferredAds ?>
 </head>
@@ -456,7 +460,7 @@ if (!function_exists('arena_sidebar')) {
                     <span class="brand-mark" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><path d="M5 17.5 9.5 13 5 8.5M12.5 15.5h6.5"/></svg>
                     </span>
-                    <span class="brand-name">chataiopensource</span>
+                    <span class="brand-name">chataiopensource<span class="brand-dot" aria-hidden="true">.</span></span>
                     <span class="brand-badge">com</span>
                 </a>
                 <button class="icon-button sidebar-close" type="button" data-sidebar-close aria-label="Close navigation">
@@ -630,7 +634,8 @@ if (!function_exists('arena_sidebar')) {
                 </button>
                 <a class="mobile-brand" href="index.php" aria-label="chataiopensource.com home">
                     <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 17.5 9.5 13 5 8.5M12.5 15.5h6.5"/></svg></span>
-                    <span>chataiopensource</span>
+                    <span>chataiopensource<span class="brand-dot" aria-hidden="true">.</span></span>
+                    <span class="brand-badge">com</span>
                 </a>
                 <button class="icon-button" type="button" data-theme-toggle aria-label="Switch color theme">
                     <svg class="theme-icon theme-icon-sun" aria-hidden="true"><use href="assets/icons.svg#icon-sun"></use></svg>

@@ -11,6 +11,14 @@
     // underlying model per request, so there is no id to send.
     const MAX_OPTION_VALUE = '__max__';
 
+    // Static follow-up prompts shown under each answer. Clicking one fills the
+    // follow-up composer so the visitor can edit or send it.
+    const FOLLOW_UPS = [
+        'Explain that in simpler terms',
+        'Give a concrete example',
+        'List the key points briefly'
+    ];
+
     const state = { models: [], model: null, battleId: null, turns: 0, busy: false, isMax: false, hasRouter: false, routerName: '' };
     const $ = (id) => document.getElementById(id);
     const els = {};
@@ -117,7 +125,7 @@
         turn.append(promptCard, grid);
         els.turns.appendChild(turn);
         turn.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return response;
+        return { ...response, turn };
     };
 
     const resetChat = () => {
@@ -184,7 +192,7 @@
                 if (!body.querySelector('.response-stream-text')) {
                     body.replaceChildren();
                     const node = document.createElement('div');
-                    node.className = 'response-stream-text';
+                    node.className = 'response-stream-text is-streaming';
                     body.appendChild(node);
                 }
                 body.querySelector('.response-stream-text').textContent = fullText;
@@ -193,6 +201,14 @@
             els.status.hidden = true;
             const turn = data.turn || {};
             R.fillResponsePanel(rendered, { text: turn.response_a, error: turn.error_a, ms: turn.ms_a, images: turn.images_a || turn.images, citations: turn.citations });
+            if (turn.response_a && typeof R.renderFollowUps === 'function') {
+                R.renderFollowUps(rendered.turn, FOLLOW_UPS, (text) => {
+                    if (!els.followupInput) return;
+                    els.followupInput.value = text;
+                    syncFollowup();
+                    els.followupInput.focus();
+                });
+            }
             if (!data.battle_id) throw new R.ApiError('The server did not return a chat id.', 500);
             state.battleId = data.battle_id;
             // Let the server's resolution win for the rest of the conversation.
@@ -322,6 +338,16 @@
         });
         els.newButton.addEventListener('click', resetChat);
         if (typeof shell.onNewBattle === 'function') shell.onNewBattle(resetChat);
+
+        // Starter prompt cards on the empty setup screen fill the composer.
+        document.querySelectorAll('.starter-card').forEach((card) => {
+            card.addEventListener('click', () => {
+                if (!els.input) return;
+                els.input.value = card.dataset.prompt || card.textContent.trim();
+                els.input.dispatchEvent(new Event('input', { bubbles: true }));
+                els.input.focus();
+            });
+        });
 
         // Enter sends; Shift+Enter inserts a new line.
         els.input.addEventListener('keydown', (event) => {

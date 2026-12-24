@@ -53,7 +53,7 @@ $pageDescription = 'Donate $1 to thank the developer and get unlimited AI for a 
         <?php endif; ?>
 
         <!-- $1 donation — unlocks unlimited AI (non-refundable, thanks to the developer) -->
-        <?php if (monetize_razorpay_ready() && env('RAZORPAY_KEY_ID') !== null): ?>
+        <?php $razorpayReady = monetize_razorpay_ready() && env('RAZORPAY_KEY_ID') !== null; ?>
         <section class="content-section plan-card plan-card-featured" id="donate-unlimited">
             <div class="plan-card-header">
                 <div class="plan-badge">Supports the developer</div>
@@ -71,6 +71,7 @@ $pageDescription = 'Donate $1 to thank the developer and get unlimited AI for a 
                 <li>Lasts 30 days — not a subscription, no recurring charge</li>
             </ul>
             <p class="plan-note"><strong>Non-refundable.</strong> This is not a service purchase — it's a way to say thanks to the developer. You receive 30 days of unlimited AI access as a thank-you.</p>
+            <?php if ($razorpayReady): ?>
             <form id="razorpay-form" class="razorpay-form">
                 <input type="email" name="email" placeholder="Email for your receipt and access code" autocomplete="email" required>
                 <div class="razorpay-actions">
@@ -81,12 +82,16 @@ $pageDescription = 'Donate $1 to thank the developer and get unlimited AI for a 
                 <p class="form-consent">Your email is used only to deliver your access code and receipt. We do not sell or share it.</p>
             </form>
             <div id="razorpay-result" class="razorpay-result" hidden></div>
+            <?php else: ?>
+            <p class="form-consent" role="status"><strong>Online payment is temporarily unavailable.</strong> Please try again later. If you already have an access code, redeem it below.</p>
+            <?php endif; ?>
         </section>
 
         <!-- Lifetime pass and donations — secondary -->
         <section class="content-section plan-card" id="lifetime">
             <h2><?= arena_escape(monetize_pass_label()) ?> <span class="plan-price-inline"><?= arena_escape(monetize_format_paise($lifetimePricePaise)) ?></span></h2>
             <p>Pay once, never expire. Unlimited chats on this device forever — or on your account if you sign in first.</p>
+            <?php if ($razorpayReady): ?>
             <form id="razorpay-form-lifetime" class="razorpay-form razorpay-form-secondary">
                 <input type="email" name="email" placeholder="Email for your access code" autocomplete="email" required>
                 <div class="razorpay-actions">
@@ -99,8 +104,12 @@ $pageDescription = 'Donate $1 to thank the developer and get unlimited AI for a 
                 <p class="form-consent">Your email is used only to deliver your access code. We do not sell or share it.</p>
             </form>
             <div id="razorpay-result-lifetime" class="razorpay-result" hidden></div>
+            <?php else: ?>
+            <p class="form-consent" role="status"><strong>Online payment is temporarily unavailable.</strong> Please try again later.</p>
+            <?php endif; ?>
         </section>
 
+        <?php if ($razorpayReady): ?>
         <script src="<?= arena_escape(arena_asset('assets/razorpay.js')) ?>"></script>
         <script nonce="<?= csp_nonce() ?>">
             window.__RAZORPAY_KEY_ID = <?= json_encode(env('RAZORPAY_KEY_ID')) ?>;

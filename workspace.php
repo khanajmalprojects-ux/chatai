@@ -4,7 +4,7 @@ arena_head(
     'Workspace · chataiopensource.com',
     'Persistent multi-model chat workspace. Save a conversation, come back to it, and keep going.',
     'page-workspace',
-    ['assets/app.js', 'assets/workspace.js'],
+    ['assets/app.js', 'assets/chatfx.js', 'assets/workspace.js'],
     'workspace',
     '',
     false
@@ -46,6 +46,28 @@ arena_sidebar('workspace');
                                 Pick two models and ask a question. Your conversation is saved so you can return to it any time.
                             </p>
                         </div>
+                        <div class="starter-bento" id="ws-starters" aria-label="Starter prompts">
+                            <button class="starter-card" type="button" data-prompt="Compare two ways to explain recursion to a beginner.">
+                                <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-book"></use></svg></span>
+                                <span><strong>Explain a concept</strong> <small>Compare two teaching styles</small></span>
+                            </button>
+                            <button class="starter-card" type="button" data-prompt="Write a Python function that retries a network request with backoff.">
+                                <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-code"></use></svg></span>
+                                <span><strong>Write some code</strong> <small>Implementation and review</small></span>
+                            </button>
+                            <button class="starter-card" type="button" data-prompt="Plan a three-day trip to Kyoto with a modest budget.">
+                                <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg></span>
+                                <span><strong>Plan something</strong> <small>Practical, step by step</small></span>
+                            </button>
+                            <button class="starter-card" type="button" data-prompt="Summarise the arguments for and against remote work in five bullets.">
+                                <span class="starter-icon"><svg aria-hidden="true"><use href="assets/icons.svg#icon-chat"></use></svg></span>
+                                <span><strong>Summarise a debate</strong> <small>Balanced bullet points</small></span>
+                            </button>
+                        </div>
+                        <button class="scroll-bottom-pill" id="ws-scroll-bottom" type="button" hidden>
+                            <svg aria-hidden="true"><use href="assets/icons.svg#icon-arrow-down"></use></svg>
+                            <span>Scroll to bottom</span>
+                        </button>
 
                         <form class="ws-composer" id="ws-form">
                             <label class="sr-only" for="ws-input">Message</label>

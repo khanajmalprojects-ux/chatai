@@ -2126,6 +2126,25 @@ $t->same('no runtime writer of models.active', [], $activeWriters);
 $t->same('a missing API route answers JSON', '{"ok":false,"error":"Not found."}', $apiMessage);
 $t->same('a missing API route is handled with a 404', [true, 404], [$apiHandled, $apiCode]);
 
+// MCP: the server card at /.well-known/mcp/server-card.json advertises a
+// public /mcp endpoint. Direct access to mcp-server/ is blocked by hardening,
+// while the cli-server block routes /mcp to mcp-server/index.php.
+$t->same('router blocks direct /mcp-server/index.php', [true, 404, 'Not found.'], router_decide('/mcp-server/index.php'));
+$routerSrc = (string) @file_get_contents($root . '/router.php');
+$t->contains('router cli-server block routes /mcp to mcp-server/index.php', "require __DIR__ . '/mcp-server/index.php';", $routerSrc);
+$serverCard = json_decode((string) @file_get_contents($root . '/.well-known/mcp/server-card.json'), true);
+$t->check('server card is valid JSON', is_array($serverCard));
+$t->same('server card endpoint is /mcp', '/mcp', parse_url((string) ($serverCard['endpoint'] ?? ''), PHP_URL_PATH));
+$t->check('server card declares tools', is_array($serverCard['tools'] ?? []) && count($serverCard['tools'] ?? []) > 0);
+$cardToolNames = array_map(fn ($t) => $t['name'] ?? '', $serverCard['tools'] ?? []);
+foreach (['list_models', 'leaderboard', 'get_model', 'battle', 'vote', 'model_route'] as $tool) {
+    $t->contains("server card exposes $tool tool", $tool, implode(',', $cardToolNames));
+}
+// llms.txt must reference the same MCP endpoint and tool set the server card advertises.
+$llms = (string) @file_get_contents($root . '/llms.txt');
+$t->contains('llms.txt links the MCP endpoint', '/mcp', $llms);
+$t->contains('llms.txt lists MCP tools', 'list_models', $llms);
+
 // Client caching: versioned-by-content uploads are immutable (a year),
 // stylesheets/scripts carry no filename fingerprint so they get an hour plus
 // revalidation, and pages/APIs/error responses must never cache at all.

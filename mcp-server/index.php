@@ -49,6 +49,7 @@ const MCP_TOOL_SCOPES = [
     'list_models' => 'read',
     'leaderboard' => 'read',
     'model_route' => 'read',
+    'get_model' => 'read',
     'battle' => 'write',
     'vote' => 'write',
     'agent_run' => 'write',
@@ -273,6 +274,18 @@ function mcp_tools_list(): array
                 'required' => ['prompt'],
             ],
         ],
+        [
+            'name' => 'get_model',
+            'description' => 'Get details for a specific model by slug or ID.',
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'slug' => ['type' => 'string', 'description' => 'The model slug (e.g. meta-llama/llama-3-8b-instruct).'],
+                    'id' => ['type' => 'integer', 'description' => 'The numeric model ID (alternative to slug).'],
+                ],
+                'required' => [],
+            ],
+        ],
     ];
 }
 
@@ -318,6 +331,7 @@ function mcp_tool_call(string $toolName, array $toolParams, mixed $id, string $b
             'agent_run' => mcp_tool_agent_run($toolParams),
             'sandbox_build' => mcp_tool_sandbox_build($toolParams),
             'model_route' => mcp_tool_model_route($toolParams),
+            'get_model' => mcp_tool_get_model($toolParams),
             default => throw new RuntimeException('Unknown tool: ' . $toolName),
         };
 
@@ -762,6 +776,59 @@ function mcp_tool_model_route(array $params): array
         'model_name' => (string) $best['name'],
         'response' => $result['text'] ?? '',
         'ok' => !empty($result['ok']),
+    ];
+}
+
+/**
+ * get_model tool — returns one model's full record by slug or numeric ID.
+ *
+ * @param array<string,mixed> $params
+ * @return array<string,mixed>
+ */
+function mcp_tool_get_model(array $params): array
+{
+    $slug = isset($params['slug']) && is_string($params['slug']) ? trim($params['slug']) : '';
+    $id = isset($params['id']) && is_numeric($params['id']) ? (int) $params['id'] : 0;
+
+    if ($slug === '' && $id <= 0) {
+        throw new RuntimeException('Provide either slug or id');
+    }
+
+    $pdo = db();
+    if ($id > 0) {
+        $stmt = $pdo->prepare('SELECT * FROM models WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+    } else {
+        // Match on slug, or on the "org/name" form used in URLs.
+        $stmt = $pdo->prepare('SELECT * FROM models WHERE slug = ? OR (org || \'/\' || name) = ? LIMIT 1');
+        $stmt->execute([$slug, $slug]);
+    }
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($row === false) {
+        throw new RuntimeException('Model not found');
+    }
+
+    $total = (int) $row['wins'] + (int) $row['losses'] + (int) $row['ties'];
+    return [
+        'id' => (int) $row['id'],
+        'name' => (string) $row['name'],
+        'slug' => (string) ($row['slug'] ?? ''),
+        'provider' => (string) $row['provider'],
+        'org' => (string) ($row['org'] ?? ''),
+        'license' => (string) ($row['license'] ?? ''),
+        'params' => (string) ($row['params'] ?? ''),
+        'context_length' => $row['context_length'] !== null ? (int) $row['context_length'] : null,
+        'max_output_tokens' => $row['max_output_tokens'] !== null ? (int) $row['max_output_tokens'] : null,
+        'input_price_per_1M' => $row['input_price_per_1M'] !== null ? (float) $row['input_price_per_1M'] : null,
+        'output_price_per_1M' => $row['output_price_per_1M'] !== null ? (float) $row['output_price_per_1M'] : null,
+        'elo' => round((float) $row['elo_rating'], 1),
+        'bt' => $row['bt_rating'] !== null ? round((float) $row['bt_rating'], 1) : null,
+        'battles' => $total,
+        'wins' => (int) $row['wins'],
+        'losses' => (int) $row['losses'],
+        'ties' => (int) $row['ties'],
+        'win_rate' => $total > 0 ? round(((int) $row['wins'] / $total) * 100, 1) : 0.0,
+        'release_date' => $row['release_date'] !== null ? (string) $row['release_date'] : null,
     ];
 }
 

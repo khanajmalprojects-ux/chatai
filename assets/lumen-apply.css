@@ -2240,3 +2240,12 @@ html {
         animation: none;
     }
 }
+
+/* ---- Battle phases: clean copy rhythm + static status ----------------- */
+.brand-dot { color: var(--accent); }
+.suggestion-card .suggestion-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.vote-button .vote-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.battle-notice.is-static { display: flex; }
+.battle-notice.is-static .status-spinner { display: none; }
+.battle-notice.is-static #battle-status-text { color: var(--text-secondary); }
+[hidden] { display: none !important; }

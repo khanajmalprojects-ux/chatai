@@ -223,7 +223,7 @@ say "archive verified: no database.db / .env / tests / docs / .claude"
 
 # The runtime files DEPLOY.md's upload set requires must be present.
 MISSING=""
-for f in index.php .htaccess schema.sql migrate.php assets api includes migrations tools uploads/.htaccess robots.txt sitemap.xml 404.html; do
+for f in index.php .htaccess schema.sql migrate.php mcp.php mcp-server .well-known assets api includes migrations tools uploads/.htaccess robots.txt sitemap.xml 404.html manifest.webmanifest sw.js; do
   tar -tzf "$REL_TAR" 2>/dev/null | grep -qE "^${f}(/|$)" || MISSING="$MISSING $f"
 done
 if [ -n "$MISSING" ]; then

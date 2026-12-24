@@ -1,12 +1,13 @@
 {
   "name": "chataiopensource-mcp",
   "version": "1.0.0",
-  "description": "MCP server for chataiopensource.com AI model comparison platform. Enables in-browser agents to start battles, vote, and query the leaderboard.",
-  "endpoint": "https://www.chataiopensource.com/mcp",
+  "description": "MCP server for chataiopensource.com AI model comparison platform. Enables agents to list models, read the leaderboard, start blind battles, vote, run agents, build sandboxes, and route prompts to the best model.",
+  "endpoint": "https://chataiopensource.com/mcp",
   "protocolVersion": "2024-11-05",
+  "transport": "streamable-http",
   "capabilities": {
     "tools": {
-      "listChanged": true
+      "listChanged": false
     },
     "resources": {
       "subscribe": false,
@@ -18,55 +19,110 @@
   },
   "tools": [
     {
-      "name": "start_battle",
-      "description": "Start a blind AI model comparison battle with a prompt. Returns two anonymous model responses.",
+      "name": "list_models",
+      "description": "List AI models with optional filters (arena, license, max price, min context).",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "prompt": { "type": "string", "description": "The prompt to send to two anonymous models" },
-          "arena": { "type": "string", "enum": ["text","code","webdev","vision","search","document","image","video","agent"], "default": "text" },
-          "category": { "type": "string", "default": "overall" }
+          "arena": { "type": "string", "description": "Arena slug (text, code, webdev, vision, search, document, image, image-edit, video, agents, audio)." },
+          "license": { "type": "string", "description": "License filter (e.g. MIT, Apache-2.0)." },
+          "max_price": { "type": "number", "description": "Maximum blended price per 1M tokens." },
+          "min_context": { "type": "integer", "description": "Minimum context length in tokens." }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "leaderboard",
+      "description": "Get Elo + Bradley-Terry ratings with 95% bootstrap CI for an arena.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "arena": { "type": "string", "description": "Arena slug. Omit for global." },
+          "category": { "type": "string", "description": "Category (overall, coding, creative, reasoning)." }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_model",
+      "description": "Get details for a specific model by slug or numeric ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slug": { "type": "string", "description": "The model slug (e.g. meta-llama/llama-3-8b-instruct)." },
+          "id": { "type": "integer", "description": "The numeric model ID (alternative to slug)." }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "battle",
+      "description": "Create a blind battle between two models. Returns battle_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": { "type": "string", "description": "The prompt to send to both models." },
+          "model_a_id": { "type": "integer", "description": "Model A ID (optional; random if omitted)." },
+          "model_b_id": { "type": "integer", "description": "Model B ID (optional; random if omitted)." },
+          "arena": { "type": "string", "description": "Arena slug (default: text)." }
         },
         "required": ["prompt"]
       }
     },
     {
-      "name": "vote_battle",
-      "description": "Vote on a completed battle turn to update model Elo ratings.",
+      "name": "vote",
+      "description": "Record a vote on a battle. Updates Elo ratings.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "battle_id": { "type": "string", "description": "The battle ID returned from start_battle" },
-          "winner": { "type": "string", "enum": ["a","b","tie","both_bad"], "description": "Which side won: a, b, tie, or both_bad" }
+          "battle_id": { "type": "integer", "description": "Battle ID from the battle tool." },
+          "winner": { "type": "string", "enum": ["a", "b", "tie", "both_bad"], "description": "Winner: a, b, tie, or both_bad." }
         },
         "required": ["battle_id", "winner"]
       }
     },
     {
-      "name": "get_leaderboard",
-      "description": "Get the current model leaderboard with Elo and Bradley-Terry ratings.",
+      "name": "agent_run",
+      "description": "Run an autonomous tool-using agent on a goal. Returns steps and final answer.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "arena": { "type": "string", "default": "overall" },
-          "limit": { "type": "integer", "default": 20 }
-        }
+          "prompt": { "type": "string", "description": "The goal for the agent." },
+          "model_id": { "type": "integer", "description": "Model ID (optional; best available if omitted)." },
+          "max_steps": { "type": "integer", "description": "Max tool steps (default 5)." }
+        },
+        "required": ["prompt"]
       }
     },
     {
-      "name": "get_model",
-      "description": "Get details for a specific model by slug.",
+      "name": "sandbox_build",
+      "description": "Create a coding sandbox session with two agents. Returns session_id and file tree.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "slug": { "type": "string", "description": "The model slug (e.g. meta-llama/llama-3-8b-instruct)" }
+          "prompt": { "type": "string", "description": "The coding task." },
+          "model_a_id": { "type": "integer", "description": "Model A ID (optional)." },
+          "model_b_id": { "type": "integer", "description": "Model B ID (optional)." }
         },
-        "required": ["slug"]
+        "required": ["prompt"]
+      }
+    },
+    {
+      "name": "model_route",
+      "description": "Route a prompt to the best available model. Returns model_id and response.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": { "type": "string", "description": "The prompt to route." },
+          "arena": { "type": "string", "description": "Arena slug (default: text)." }
+        },
+        "required": ["prompt"]
       }
     }
   ],
   "contact": {
-    "email": "hello@chataiopensource.com",
-    "url": "https://www.chataiopensource.com/contact.php"
+    "email": "contact@chataiopensource.com",
+    "url": "https://chataiopensource.com/contact.php"
   }
 }

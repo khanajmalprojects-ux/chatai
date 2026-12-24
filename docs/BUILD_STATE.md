@@ -5,6 +5,19 @@ below are historical unless they appear in the latest verification table.
 
 Last verified: 2026-12-24 (working tree based on `be10c54` plus uncommitted $1 donation / AI proxy changes).
 
+## Live audit — 2026-12-24
+
+Audited live `https://chataiopensource.com` and `https://www.chataiopensource.com`.
+
+- **Apex is broken:** apex resolves to Vercel and returns HTTP 403 Vercel Security Challenge; `www` is healthy on Hostinger (`api/health.php` 200, DB ok, 77 models). Canonical links, sitemap and robots use the apex.
+- **Payments unavailable live:** `/support.php` serves the donation copy but has no Razorpay key and no pay buttons. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` in the host `.env`. The page now shows the $1 card with an "Online payment is temporarily unavailable" note instead of hiding the whole card.
+- **MCP 404 live:** `/mcp` returned 404 while the server card advertised `/mcp`. Added root `mcp.php` wrapper, routed `/mcp` to it in `.htaccess`, and added `mcp.php`, `mcp-server`, `.well-known` to the deploy check. Local `/mcp` returns 401 JSON for a missing bearer token.
+- **Headers:** removed the `X-Powered-By` leak for all responses in `includes/env.php` and `.htaccess`.
+- **SEO/PWA:** added `og:url` meta and fixed `manifest.webmanifest` `short_name` (`Catai` → `chatai`).
+- **Exposure checks passed:** `.env`, `database.db`, `migrate.php`, `includes/`, `migrations/`, `tests/`, `tools/`, `scripts/`, backups, docs, `.git` are blocked (403/404). `/v1/chat/completions` and `/api/proxy.php` are live and return 401 JSON without a valid key.
+- **Deploy access:** SSH/FTP ports timed out from the audit machine; host changes need hPanel or restored SSH access.
+- Still open: apex DNS cutover, live Razorpay keys, live deploy of MCP files and 8-tool server card, stale `/admin.php` line in `robots.txt` (pinned by `tests/seo_smoke.js`).
+
 ## Test baseline
 
 | Suite | Command | Latest local result |
@@ -306,3 +319,11 @@ Currently untracked and correctly uncommitted: `.claude/`,
 Rankings cannot be bought; sponsored content labelled and separate; human votes
 and agent evaluations reported separately; user conversations never sold;
 methodology and funding transparent; code MIT, data under a separate data-use note.
+
+### UI state and interaction pass — 2026-12-24
+
+- **Battle phases are exclusive:** `#followup-section` starts `hidden`; `showBattle`/`showLanding`/`resetBattle`/`runTurn`/`castVote` now switch between landing, thinking, follow-up + vote, and vote-recorded states. Practice mode uses a static status notice with the spinner hidden. The side-by-side page follows the same rule for its follow-up composer, vote panel, and result.
+- **Copy and shortcuts:** removed the duplicate "Your vote matters." lead in the text arena; suggestion cards, vote buttons, and starter cards now separate title and subtitle with explicit spacing; added the brand dot before `.com`; the tie button shows shortcut `2`, and the keyboard map is `1` = A, `2` = tie, `3` = B, `4` = both bad.
+- **Flows:** consent Accept/Decline is hardened, persists, closes cleanly, and the ad injector is guarded against duplicate injection. The live arena feed has an 8-second abort timeout and a fallback message. Copy-link has a `execCommand` fallback when the Clipboard API is unavailable. Global `N` is handled once via `defaultPrevented`.
+- **Verified in local Chromium** (desktop 1282×720 and mobile 390×844, no horizontal overflow): Decline/Accept persistence and ad gating, practice mode with a follow-up turn, live mode with local mock models, request payload includes `category`, `temperature`, `style_preset`, and `style_prompt`, tie vote via key `2` records once, identities reveal, share link/copy appears, Recent history and ⌘K search persist, theme toggle persists. Main journey console is clean.
+- **Checks:** `php tests/run.php`, `node tests/polish_css.js`, `php tests/smoke.php` (59 URLs), and `bash tests/all.sh` all pass. Remaining production blockers are unchanged: apex DNS cutover, host Razorpay keys, provider/SMTP keys, and deploying the updated assets/pages and MCP files.

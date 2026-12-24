@@ -118,6 +118,8 @@ ErrorDocument 404 /404.html
     # Same-origin only: the search dialog, leaderboard and share pages are
     # useless inside someone else's iframe (clickjacking).
     Header always set X-Frame-Options "SAMEORIGIN"
+    # Never expose the PHP version in API/proxy responses.
+    Header always unset X-Powered-By
     # HSTS only on HTTPS responses (env=HTTPS keeps it off plain HTTP dev).
     Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains" env=HTTPS
 </IfModule>
@@ -139,7 +141,14 @@ ErrorDocument 404 /404.html
     # Server-side and development-only directories. Every one of these is in
     # the web root, so without this rule a copied checkout leaks source, deploy
     # configs (scripts/deploy.conf) and database backups (backups/).
-    RewriteRule ^(includes|migrations|tools|tests|storage|docs|scripts|backups|browser_shots|node_modules|vendor|mcp-server)(/|$) - [R=404,L]
+    # mcp-server is excluded from this deny: the public /mcp route below is
+    # rewritten to it, and the handler itself enforces the JSON-RPC contract.
+    RewriteRule ^(includes|migrations|tools|tests|storage|docs|scripts|backups|browser_shots|node_modules|vendor)(/|$) - [R=404,L]
+    # Block direct browser access to the mcp-server directory, but allow the
+    # internal /mcp -> mcp-server/index.php rewrite (THE_REQUEST is the
+    # original client request, not the rewritten URI).
+    RewriteCond %{THE_REQUEST} ^[A-Z]+\ /mcp-server(/|$|\?)
+    RewriteRule ^mcp-server - [R=404,L]
     # Dot-directories (.git, .claude, .superpowers, ...). Keep /.well-known
     # available for domain verification.
     RewriteRule (^|/)\.(?!well-known/) - [R=404,L]
@@ -148,6 +157,13 @@ ErrorDocument 404 /404.html
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     RewriteRule ^v1/chat/completions/?$ api/proxy.php [L,QSA]
+    # MCP Streamable HTTP endpoint advertised by the server card at
+    # /.well-known/mcp/server-card.json ("endpoint": ".../mcp"). The real
+    # implementation lives in mcp-server/index.php, which the hardening rules
+    # block from direct web access. Route /mcp through the root mcp.php wrapper
+    # so the rewritten path is not re-matched by the mcp-server deny rule.
+    # Only POST JSON-RPC is meaningful; the handler itself rejects anything else.
+    RewriteRule ^mcp/?$ mcp.php [L,QSA]
     # Clean URLs: serve /about from about.php when no file or directory
     # matches. Existing files (index.php, assets/, api/) are never touched.
     RewriteCond %{REQUEST_FILENAME} !-f

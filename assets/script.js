@@ -19,6 +19,11 @@
         latencyB: 0
     };
 
+    // Restore practice mode preference across reloads.
+    try {
+        state.mockMode = localStorage.getItem(PRACTICE_KEY) === '1';
+    } catch (_) { /* ignore */ }
+
     const $ = (id) => document.getElementById(id);
 
     const cacheElements = () => {
@@ -122,7 +127,7 @@
             body.dataset.streaming = '1';
             body.replaceChildren();
             const node = document.createElement('div');
-            node.className = 'response-stream-text';
+            node.className = 'response-stream-text is-streaming';
             node.setAttribute('role', 'region');
             node.setAttribute('aria-live', 'polite');
             node.setAttribute('aria-label', 'Streaming response');
@@ -235,7 +240,8 @@
                 navigator.clipboard.writeText(codeText).then(
                     () => {
                         copy.textContent = 'Copied';
-                        window.setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+                        copy.classList.add('is-copied');
+                        window.setTimeout(() => { copy.textContent = 'Copy'; copy.classList.remove('is-copied'); }, 1500);
                     },
                     () => { copy.textContent = 'Copy failed'; }
                 );
@@ -559,33 +565,57 @@
         body.prepend(wrap);
     };
 
+    const citationHost = (url) => {
+        try {
+            return new URL(url).hostname.replace(/^www\./, '');
+        } catch (_) {
+            return '';
+        }
+    };
+
+    // Horizontal source rail above the answer. Each numbered pill shows a
+    // hover/focus preview card with the source title, host and snippet.
     const renderCitations = (body, citations) => {
-        const list = Array.isArray(citations) ? citations : [];
+        const list = (Array.isArray(citations) ? citations : [])
+            .filter((c) => c && typeof c.url === 'string' && SAFE_PROTOCOL.test(c.url))
+            .slice(0, 5);
         if (!list.length) return;
-        const details = document.createElement('details');
-        details.className = 'citations';
-        const summary = document.createElement('summary');
-        summary.textContent = `Sources (${list.length})`;
-        details.appendChild(summary);
-        const ol = document.createElement('ol');
-        list.forEach((cite, index) => {
-            const li = document.createElement('li');
-            const link = document.createElement('a');
-            const url = String((cite && cite.url) || '');
-            link.href = SAFE_PROTOCOL.test(url) ? url : '#';
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer nofollow';
-            link.textContent = `[${index + 1}] ${String((cite && cite.title) || url).slice(0, 90)}`;
-            li.appendChild(link);
-            if (cite && cite.snippet) {
-                const snippet = document.createElement('p');
-                snippet.textContent = String(cite.snippet).slice(0, 280);
-                li.appendChild(snippet);
+        const rail = document.createElement('div');
+        rail.className = 'source-rail';
+        rail.setAttribute('aria-label', 'Sources');
+        list.forEach((c, index) => {
+            const wrap = document.createElement('span');
+            wrap.className = 'source-item';
+            const pill = document.createElement('a');
+            pill.className = 'source-pill';
+            pill.href = c.url;
+            pill.target = '_blank';
+            pill.rel = 'noopener noreferrer nofollow';
+            const num = document.createElement('span');
+            num.className = 'source-num';
+            num.textContent = String(index + 1);
+            const host = document.createElement('span');
+            host.className = 'source-host';
+            host.textContent = citationHost(c.url) || 'source';
+            pill.append(num, host);
+
+            const pop = document.createElement('span');
+            pop.className = 'source-pop';
+            pop.setAttribute('role', 'tooltip');
+            const popTitle = document.createElement('strong');
+            popTitle.textContent = c.title || c.url;
+            const popHost = document.createElement('small');
+            popHost.textContent = citationHost(c.url);
+            pop.append(popTitle, popHost);
+            if (c.snippet) {
+                const snippet = document.createElement('span');
+                snippet.textContent = String(c.snippet).slice(0, 220);
+                pop.appendChild(snippet);
             }
-            ol.appendChild(li);
+            wrap.append(pill, pop);
+            rail.appendChild(wrap);
         });
-        details.appendChild(ol);
-        body.appendChild(details);
+        body.prepend(rail);
     };
 
     const extractHtmlPreview = (text) => {
@@ -758,8 +788,13 @@
         if (els.battleWorkspace) els.battleWorkspace.hidden = false;
         if (els.battleStatus) {
             els.battleStatus.hidden = false;
+            els.battleStatus.classList.remove('is-static');
             els.battleStatus.setAttribute('aria-live', 'polite');
         }
+        // Thinking phase: only the turn cards + status are visible.
+        if (els.followupSection) els.followupSection.hidden = true;
+        if (els.votePanel) els.votePanel.hidden = true;
+        if (els.voteResult) els.voteResult.hidden = true;
         // Collapse the hero + suggestions so the comparison cards sit above
         // the fold. The landing section is hidden entirely, but the class is
         // kept so that if the landing is ever shown again (e.g. after a new
@@ -770,7 +805,13 @@
     const showLanding = () => {
         if (els.battleLanding) els.battleLanding.hidden = false;
         if (els.battleWorkspace) els.battleWorkspace.hidden = true;
-        if (els.battleStatus) els.battleStatus.hidden = true;
+        if (els.battleStatus) {
+            els.battleStatus.hidden = true;
+            els.battleStatus.classList.remove('is-static');
+        }
+        if (els.followupSection) els.followupSection.hidden = true;
+        if (els.votePanel) els.votePanel.hidden = true;
+        if (els.voteResult) els.voteResult.hidden = true;
         // Restore the full hero + suggestions when returning to the landing.
         if (els.battleLanding) els.battleLanding.classList.remove('is-collapsed');
     };
@@ -845,7 +886,7 @@
         if (els.votePanel) els.votePanel.hidden = true;
         setVoteEnabled(true);
         if (els.voteResult) els.voteResult.hidden = true;
-        if (els.followupSection) els.followupSection.hidden = false;
+        if (els.followupSection) els.followupSection.hidden = true;
         if (els.ratingResults) els.ratingResults.replaceChildren();
         if (els.resultShare) els.resultShare.hidden = true;
         if (els.resultShareLink) els.resultShareLink.href = '#';
@@ -946,8 +987,11 @@
         ].join('\n');
     };
 
+    const PRACTICE_KEY = 'arena-practice';
+
     const setPracticeMode = (on) => {
         state.mockMode = Boolean(on);
+        try { localStorage.setItem(PRACTICE_KEY, state.mockMode ? '1' : '0'); } catch (_) { /* ignore */ }
         if (els.practiceToggle) {
             els.practiceToggle.setAttribute('aria-pressed', state.mockMode ? 'true' : 'false');
             els.practiceToggle.classList.toggle('is-active', state.mockMode);
@@ -1061,7 +1105,10 @@
             if (data.practice) {
                 state.battleId = null;
                 if (els.votePanel) els.votePanel.hidden = true;
-                if (els.battleStatus) els.battleStatus.hidden = false;
+                if (els.battleStatus) {
+                    els.battleStatus.hidden = false;
+                    els.battleStatus.classList.add('is-static');
+                }
                 if (els.battleStatusText) els.battleStatusText.textContent = 'Practice mode — replies are local demos, nothing is recorded.';
                 setMessage(followup ? els.voteMessage : els.formMessage, 'Practice mode is on. Votes are off because these answers are local demos, not a real comparison.');
             } else if (data.battle_id) {
@@ -1078,6 +1125,9 @@
                 setMessage(followup ? els.voteMessage : els.formMessage,
                     'This deployment did not return a battle id, so voting is unavailable. Update api/chat.php to the latest version.');
             }
+
+            // Follow-up + vote are available once the reply is on screen.
+            if (els.followupSection) els.followupSection.hidden = false;
 
             if (!followup && typeof shell.addHistory === 'function') {
                 shell.addHistory({ id: state.battleId, prompt: trimmed, category: state.category });
@@ -1099,6 +1149,9 @@
                 if (els.categorySelect) els.categorySelect.disabled = false;
                 showLanding();
                 if (els.promptInput) els.promptInput.focus();
+            } else {
+                if (els.followupSection) els.followupSection.hidden = false;
+                if (els.votePanel && state.battleId) els.votePanel.hidden = false;
             }
         } finally {
             setBusy(false);
@@ -1209,6 +1262,7 @@
                 both_bad: 'You flagged both responses as unusable. They were excluded from the ratings.'
             };
             if (els.resultSummary) els.resultSummary.textContent = summaries[result.winner || winner] || (result.message || 'Vote recorded.');
+            if (els.battleStatus) els.battleStatus.hidden = true;
             if (els.votePanel) els.votePanel.hidden = true;
             if (els.voteResult) els.voteResult.hidden = false;
             if (els.followupSection) els.followupSection.hidden = true;
@@ -1229,6 +1283,8 @@
             const message = error instanceof ApiError ? error.message : 'The vote could not be recorded.';
             setMessage(els.voteMessage, message);
             setVoteEnabled(true);
+            if (els.votePanel && state.battleId) els.votePanel.hidden = false;
+            if (els.followupSection && !state.voted) els.followupSection.hidden = false;
         } finally {
             setBusy(false);
         }
@@ -1346,11 +1402,26 @@
             els.resultShareCopy.addEventListener('click', () => {
                 const href = (els.resultShareLink && els.resultShareLink.href) || '';
                 if (!href || href.endsWith('#') || !state.battleId) return;
+                const fallbackCopy = () => {
+                    const area = document.createElement('textarea');
+                    area.value = href;
+                    area.setAttribute('readonly', '');
+                    area.style.position = 'fixed';
+                    area.style.opacity = '0';
+                    document.body.appendChild(area);
+                    area.select();
+                    let ok = false;
+                    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+                    area.remove();
+                    showToast(ok ? 'Share link copied' : 'Copy failed — copy the link manually', ok ? '' : 'error');
+                };
                 if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(els.resultShareLink.href).then(
+                    navigator.clipboard.writeText(href).then(
                         () => showToast('Share link copied'),
-                        () => showToast('Copy failed — copy the link manually', 'error')
+                        fallbackCopy
                     );
+                } else {
+                    fallbackCopy();
                 }
             });
         }
@@ -1367,6 +1438,7 @@
             if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA' || event.target.tagName === 'SELECT') {
                 return;
             }
+            if (event.defaultPrevented) return;
 
             // Voting shortcuts (only when vote panel is visible and not disabled)
             if (els.votePanel && !els.votePanel.hidden && !state.busy && !state.voted) {
@@ -1376,11 +1448,11 @@
                         event.preventDefault();
                         break;
                     case '2':
-                        castVote('b');
+                        castVote('tie');
                         event.preventDefault();
                         break;
                     case '3':
-                        castVote('tie');
+                        castVote('b');
                         event.preventDefault();
                         break;
                     case '4':
@@ -1476,7 +1548,8 @@
             prompt.textContent = item.prompt || 'Battle';
             const models = document.createElement('span');
             models.className = 'meta-arena-models';
-            models.textContent = `${item.model_a.name} vs ${item.model_b.name}`;
+            const modelName = (model) => (typeof model === 'string' ? model : (model && model.name) || 'Anonymous');
+            models.textContent = `${modelName(item.model_a)} vs ${modelName(item.model_b)}`;
             const status = document.createElement('span');
             status.classList.add('meta-arena-status', item.voted ? 'is-voted' : 'is-open');
             status.textContent = item.voted ? 'decided' : 'open';
@@ -1488,13 +1561,31 @@
         });
     };
 
+    let inFlight = false;
     const load = async () => {
+        if (inFlight) return;
+        inFlight = true;
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = window.setTimeout(() => {
+            if (controller) controller.abort();
+        }, 8000);
         try {
-            const res = await fetch('api/activity.php?limit=12', { headers: { Accept: 'application/json' } });
+            const res = await fetch('api/activity.php?limit=12', {
+                headers: { Accept: 'application/json' },
+                signal: controller ? controller.signal : undefined
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             render(Array.isArray(data && data.items) ? data.items : []);
         } catch (_) {
-            feed.innerHTML = '<p class="meta-arena-empty">Live feed is unavailable right now.</p>';
+            feed.replaceChildren();
+            const empty = document.createElement('p');
+            empty.className = 'meta-arena-empty';
+            empty.textContent = 'Live feed is unavailable right now. Start a battle to add the first entry.';
+            feed.appendChild(empty);
+        } finally {
+            window.clearTimeout(timer);
+            inFlight = false;
         }
     };
 

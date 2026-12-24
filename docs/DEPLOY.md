@@ -113,12 +113,15 @@ Upload the project contents. FTP clients hide dotfiles, so **show hidden
 files** and ensure these are uploaded:
 
 - All `*.php` (root + `api/` + `includes/` + `tools/` + `migrations/`)
+- `mcp.php` and `mcp-server/` (public `/mcp` route + MCP implementation;
+  direct `/mcp-server/` access is blocked by `.htaccess`)
+- `.well-known/mcp/server-card.json` (MCP server card; must be deployed)
 - `schema.sql` (the host bootstrap runs `migrate.php`, which re-creates
   `database.db` from `schema.sql` if the uploaded copy is ever lost)
 - `assets/` (CSS/JS/SVG)
 - Dotfiles: `.env`, `.htaccess`, `uploads/.htaccess`, `includes/.htaccess`,
   `migrations/.htaccess`, `tools/.htaccess`
-- `404.html`, `robots.txt`, `sitemap.xml`
+- `404.html`, `robots.txt`, `sitemap.xml`, `manifest.webmanifest`, `sw.js`
 - `database.db` (built above)
 - `uploads/` **must exist and be writable by PHP** (vision/image battles
   upload here)

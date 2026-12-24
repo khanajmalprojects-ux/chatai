@@ -293,7 +293,7 @@
 
             row.append(icon, label, time);
             row.addEventListener('click', () => {
-                if (dialog) dialog.close();
+                if (dialog && typeof dialog.close === 'function') dialog.close();
                 restorePrompt(item.prompt, item.category, item.page || 'battle');
             });
             searchResults.appendChild(row);
@@ -506,8 +506,12 @@
         const dialog = document.getElementById('consent-dialog');
         if (!dialog) return;
         const show = () => {
-            if (typeof dialog.showModal === 'function') dialog.showModal();
-            else dialog.setAttribute('open', '');
+            try {
+                if (typeof dialog.showModal === 'function') dialog.showModal();
+                else dialog.setAttribute('open', '');
+            } catch (_) {
+                dialog.setAttribute('open', '');
+            }
         };
         const decide = (value) => {
             setConsent(value);
@@ -518,12 +522,18 @@
                 if (typeof window.__arenaAdsInject === 'function') window.__arenaAdsInject();
                 sendAnalytics('pageview');
             }
-            if (typeof dialog.close === 'function') dialog.close();
-            else dialog.removeAttribute('open');
+            try {
+                if (typeof dialog.close === 'function') dialog.close();
+                else dialog.removeAttribute('open');
+            } catch (_) {
+                dialog.removeAttribute('open');
+            }
         };
         dialog.querySelectorAll('[data-consent]').forEach((btn) => {
             btn.addEventListener('click', () => decide(btn.dataset.consent));
         });
+        // Keep the banner open until the visitor picks Accept or Decline.
+        dialog.addEventListener('cancel', (event) => event.preventDefault());
         show();
     };
 

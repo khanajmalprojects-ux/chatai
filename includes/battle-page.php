@@ -50,7 +50,7 @@ if (!function_exists('arena_copy')) {
                 'placeholder' => 'Ask two models the same question…',
                 'category' => 'overall', 'category_locked' => false, 'accept' => '',
                 'attachment_label' => '',
-                'footnote' => 'Your vote matters. Responses are processed by configured third-party model providers and may be inaccurate.',
+                'footnote' => 'Responses are processed by configured third-party model providers and may be inaccurate.',
             ],
             'code' => [
                 'kicker' => 'Code arena', 'title' => 'Ship better code',
@@ -226,7 +226,7 @@ if (!function_exists('arena_page_script')) {
      */
     function arena_page_script(): array
     {
-        return ['assets/app.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js'];
+        return ['assets/app.js', 'assets/chatfx.js', 'assets/feedback.js', 'assets/style-control.js', 'assets/script.js'];
     }
 }
 
@@ -333,7 +333,7 @@ if (!function_exists('arena_battle_page')) {
                             <?php foreach ($copy['suggestions'] as $s): ?>
                                 <button class="suggestion-card" type="button" data-prompt="<?= $e($s['prompt']) ?>">
                                     <span class="suggestion-icon <?= $e($s['tone']) ?>"><svg aria-hidden="true"><use href="assets/icons.svg#icon-<?= $e($s['icon']) ?>"></use></svg></span>
-                                    <span><strong><?= $e($s['title']) ?></strong><small><?= $e($s['sub']) ?></small></span>
+                                    <span class="suggestion-copy"><strong><?= $e($s['title']) ?></strong> <small><?= $e($s['sub']) ?></small></span>
                                     <svg class="suggestion-arrow" aria-hidden="true"><use href="assets/icons.svg#icon-arrow-up-right"></use></svg>
                                 </button>
                             <?php endforeach; ?>
@@ -382,7 +382,7 @@ if (!function_exists('arena_battle_page')) {
 
                     <div class="battle-turns" id="battle-turns"></div>
 
-                    <section class="followup-section" id="followup-section" aria-labelledby="followup-title">
+                    <section class="followup-section" id="followup-section" aria-labelledby="followup-title" hidden>
                         <div class="followup-heading">
                             <div>
                                 <h2 id="followup-title">Continue the conversation</h2>
@@ -410,26 +410,27 @@ if (!function_exists('arena_battle_page')) {
                             <p class="vote-consent">By voting you consent to your comparison being used to rank models on the public leaderboard. No personal data is stored with your vote.</p>
                         </div>
                         <div class="vote-grid">
-                            <button class="vote-button" type="button" data-vote="a">
+                            <button class="vote-button" type="button" data-vote="a" aria-keyshortcuts="1">
                                 <span class="vote-choice">A</span>
-                                <span><strong>A is better</strong><small>Clearer and more helpful</small></span>
+                                <span class="vote-copy"><strong>A is better</strong> <small>Clearer and more helpful</small></span>
                                 <span class="keyboard-hint">1</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
-                            <button class="vote-button" type="button" data-vote="tie">
+                            <button class="vote-button" type="button" data-vote="tie" aria-keyshortcuts="2">
                                 <span class="vote-choice"><svg aria-hidden="true"><use href="assets/icons.svg#icon-equal"></use></svg></span>
-                                <span><strong>It’s a tie</strong><small>Both responses are equally good</small></span>
+                                <span class="vote-copy"><strong>It’s a tie</strong> <small>Both responses are equally good</small></span>
+                                <span class="keyboard-hint">2</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
-                            <button class="vote-button" type="button" data-vote="b">
+                            <button class="vote-button" type="button" data-vote="b" aria-keyshortcuts="3">
                                 <span class="vote-choice">B</span>
-                                <span><strong>B is better</strong><small>Clearer and more helpful</small></span>
+                                <span class="vote-copy"><strong>B is better</strong> <small>Clearer and more helpful</small></span>
                                 <span class="keyboard-hint">3</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>
-                            <button class="vote-button vote-both-bad" type="button" data-vote="both_bad">
+                            <button class="vote-button vote-both-bad" type="button" data-vote="both_bad" aria-keyshortcuts="4">
                                 <span class="vote-choice"><svg aria-hidden="true"><use href="assets/icons.svg#icon-alert"></use></svg></span>
-                                <span><strong>Both are bad</strong><small>Neither response is useful</small></span>
+                                <span class="vote-copy"><strong>Both are bad</strong> <small>Neither response is useful</small></span>
                                 <span class="keyboard-hint">4</span>
                                 <svg aria-hidden="true"><use href="assets/icons.svg#icon-chevron-right"></use></svg>
                             </button>

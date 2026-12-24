@@ -9,10 +9,13 @@ route prompts.
 ## Endpoint
 
 ```
-POST /mcp-server/index.php
+POST /mcp
 Content-Type: application/json
 Authorization: Bearer <mcp-key>
 ```
+
+`/mcp` routes through the root `mcp.php` wrapper to `mcp-server/index.php`.
+The `mcp-server/` directory itself is blocked from direct web access.
 
 Single JSON-RPC 2.0 response per request. `initialize`, `tools/list`, and
 `tools/call` are the supported methods.
@@ -161,7 +164,7 @@ HTTP status codes are also set: `400`, `401`, `403`, `413`, `404`.
 ## Example
 
 ```bash
-curl -X POST https://chataiopensource.com/mcp-server/index.php \
+curl -X POST https://chataiopensource.com/mcp \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <mcp-key>" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'

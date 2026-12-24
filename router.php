@@ -53,7 +53,12 @@ if (!function_exists('router_decide')) {
         // Server-side and development-only directories (mirrors the .htaccess
         // mod_rewrite rule). docs/, scripts/ and backups/ contain deploy notes,
         // server config and database dumps.
-        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|browser_shots|node_modules|vendor|mcp-server)(/|$)#', $path) === 1) {
+        // mcp-server is excluded from this deny: the public /mcp route below is
+        // routed to it, and the handler enforces the JSON-RPC contract.
+        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|browser_shots|node_modules|vendor)(/|$)#', $path) === 1) {
+            return [true, 404, 'Not found.'];
+        }
+        if (preg_match('#^/mcp-server(/.*)?$#', $path) === 1) {
             return [true, 404, 'Not found.'];
         }
 
@@ -193,6 +198,16 @@ if (php_sapi_name() === 'cli-server') {
     $proxyPath = urldecode(is_string($proxyPath) ? $proxyPath : '/');
     if ($proxyPath === '/v1/chat/completions' || $proxyPath === '/v1/chat/completions/') {
         require __DIR__ . '/api/proxy.php';
+        return true;
+    }
+    // MCP Streamable HTTP endpoint advertised by the server card at
+    // /.well-known/mcp/server-card.json ("endpoint": ".../mcp"). The real
+    // implementation lives in mcp-server/index.php, which the hardening rules
+    // deliberately block from direct web access (it is a dev/CLI directory),
+    // so route the public /mcp path to it instead. Only POST JSON-RPC is
+    // meaningful; the handler itself rejects anything else.
+    if ($proxyPath === '/mcp' || $proxyPath === '/mcp/') {
+        require __DIR__ . '/mcp-server/index.php';
         return true;
     }
     [$handled, $status, $message] = router_decide($_SERVER['REQUEST_URI'] ?? '/');
