@@ -33,6 +33,22 @@ require_once $root . '/includes/helpers.php';
 require_once $root . '/includes/db.php';
 require_once $root . '/includes/provider_health.php';
 
+register_shutdown_function(static function () use ($tmpDb): void {
+    foreach ($GLOBALS as $name => $value) {
+        if ($value instanceof PDO || $value instanceof PDOStatement) {
+            unset($GLOBALS[$name]);
+        }
+    }
+    if (function_exists('db_close')) {
+        db_close();
+    }
+    foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm'] as $file) {
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
+});
+
 // Build the throwaway database from the shipped schema. PDO is preferred when
 // the sqlite driver is available (needs no external binary); the sqlite3 CLI
 // stays as the fallback for hosts without pdo_sqlite.
@@ -250,10 +266,6 @@ $retryAfter = health_retry_after([['id' => $liveIdA], ['id' => $liveIdB]]);
 check('retry_after is 0 when nothing is cooling', $retryAfter === 0, (string) $retryAfter);
 health_note_failure($liveIdB, 429, 'x', 'OpenRouter');
 check('retry_after reports the longest wait', health_retry_after([['id' => $liveIdA], ['id' => $liveIdB]]) > 0);
-
-foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm'] as $stale) {
-    @unlink($stale);
-}
 
 $total = $pass + $fail;
 echo "\n" . str_repeat('-', 62) . "\n";

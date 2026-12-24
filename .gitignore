@@ -50,8 +50,9 @@ build/
 # scripts/deploy.conf.example is the committed template.
 scripts/deploy.conf
 
-# Local scratch: model-list dumps and lint output.
+# Local scratch: browser-test screenshots, model-list dumps, lint output.
 # scripts/deploy.sh excludes these from releases too.
+browser_shots/
 live_models.json
 lint-*.txt
 

@@ -49,7 +49,7 @@ if (!function_exists('db')) {
     /** @throws RuntimeException when the connection cannot be established */
     function db(): object
     {
-        static $pdo = null;
+        $pdo = $GLOBALS['chataiopens_db_connection'] ?? null;
         if ($pdo instanceof PDO || $pdo instanceof CliSqlite) {
             return $pdo;
         }
@@ -98,6 +98,7 @@ if (!function_exists('db')) {
             $pdo->exec('PRAGMA busy_timeout = 5000');
             $sync = strtolower(trim((string) (env('CHATAIOPS_DB_SYNCHRONOUS', 'normal') ?? 'normal')));
             $pdo->exec('PRAGMA synchronous = ' . ($sync === 'full' ? 'FULL' : ($sync === 'off' ? 'OFF' : 'NORMAL')));
+            $GLOBALS['chataiopens_db_connection'] = $pdo;
             return $pdo;
         }
 
@@ -120,7 +121,16 @@ if (!function_exists('db')) {
             error_log('[db] requested WAL journal mode, but the filesystem refused; fell back to DELETE (effective: ' . $effective . ')');
         }
         $pdo->exec('PRAGMA busy_timeout = 5000');
+        $GLOBALS['chataiopens_db_connection'] = $pdo;
         return $pdo;
+    }
+}
+
+if (!function_exists('db_close')) {
+    /** Release the shared connection. Useful for isolated CLI test databases. */
+    function db_close(): void
+    {
+        unset($GLOBALS['chataiopens_db_connection']);
     }
 }
 

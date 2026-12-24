@@ -86,6 +86,32 @@ if (!function_exists('migrate_db_file')) {
     }
 }
 
+if (!function_exists('migrate_path_entries')) {
+    /** @return list<string> Non-empty PATH entries with surrounding quotes removed. */
+    function migrate_path_entries(string $path, ?string $separator = null): array
+    {
+        $separator = $separator ?? PATH_SEPARATOR;
+        if ($separator === '') {
+            return [];
+        }
+
+        $entries = [];
+        foreach (explode($separator, $path) as $entry) {
+            $entry = trim($entry);
+            if (strlen($entry) >= 2) {
+                $quote = $entry[0];
+                if (($quote === '"' || $quote === "'") && substr($entry, -1) === $quote) {
+                    $entry = trim(substr($entry, 1, -1));
+                }
+            }
+            if ($entry !== '') {
+                $entries[] = $entry;
+            }
+        }
+        return $entries;
+    }
+}
+
 if (!function_exists('migrate_sqlite_binary')) {
     /** @return string|null Absolute path to a usable sqlite3, or null. */
     function migrate_sqlite_binary(): ?string
@@ -103,11 +129,7 @@ if (!function_exists('migrate_sqlite_binary')) {
         if (DIRECTORY_SEPARATOR === '\\') {
             $pathEnv = getenv('PATH');
             if (is_string($pathEnv) && $pathEnv !== '') {
-                foreach (explode(PATH_SEPARATOR, $pathEnv) as $dir) {
-                    $dir = trim($dir);
-                    if ($dir === '') {
-                        continue;
-                    }
+                foreach (migrate_path_entries($pathEnv) as $dir) {
                     foreach (['sqlite3.exe', 'sqlite3'] as $name) {
                         $candidate = rtrim($dir, '\\/') . DIRECTORY_SEPARATOR . $name;
                         if (is_executable($candidate)) {

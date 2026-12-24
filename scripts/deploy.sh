@@ -62,6 +62,7 @@ EXCLUDES=(
   ':(exclude)tests'
   ':(exclude)docs'
   ':(exclude)backups'
+  ':(exclude)browser_shots'
   ':(exclude).claude'
   ':(exclude)live_models.json'
   ':(exclude)README.md'
@@ -208,7 +209,7 @@ LEAK=""
 while IFS= read -r p; do
   [ -z "$p" ] && continue
   case "$p" in
-    tests/*|tests|.env*|database.db|*.db|*.bak|docs/*|docs|live_models.json|.claude/*|.git/*|README.md|CLAUDE.md|SECURITY.md|lint-next.txt|skills-lock.json|.env.example|.vscode/*|.hallmark/*|.hostinger/*|.superpowers/*|.freebuff/*)
+    tests/*|tests|.env*|database.db|*.db|*.bak|docs/*|docs|browser_shots/*|browser_shots|live_models.json|.claude/*|.git/*|README.md|CLAUDE.md|SECURITY.md|lint-next.txt|skills-lock.json|.env.example|.vscode/*|.hallmark/*|.hostinger/*|.superpowers/*|.freebuff/*)
       LEAK="$p"$'\n'"$LEAK"
       ;;
   esac

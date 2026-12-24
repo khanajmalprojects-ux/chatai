@@ -79,6 +79,14 @@ if (in_array('sqlite', $drivers, true)) {
 }
 
 register_shutdown_function(static function () use ($tmpDb, $restoreDbPath): void {
+    foreach ($GLOBALS as $name => $value) {
+        if ($value instanceof PDO || $value instanceof PDOStatement) {
+            unset($GLOBALS[$name]);
+        }
+    }
+    if (function_exists('db_close')) {
+        db_close();
+    }
     foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm'] as $file) {
         if (is_file($file)) {
             @unlink($file);
@@ -1006,6 +1014,12 @@ $t->check('the failing migration was not recorded as applied', (static function 
  * ------------------------------------------------------------------ */
 
 $t->group('migrate: bootstrap from schema.sql');
+
+$t->same(
+    'Windows PATH entries are trimmed and surrounding quotes are removed',
+    ['C:\\Program Files\\SQLite', 'D:\\SQLite'],
+    migrate_path_entries('"C:\\Program Files\\SQLite"; D:\\SQLite;;', ';')
+);
 
 $bootstrapDb = sys_get_temp_dir() . '/chataiopensource-bootstrap-' . getmypid() . '.db';
 foreach ([$bootstrapDb, $bootstrapDb . '-wal', $bootstrapDb . '-shm'] as $staleBootstrap) {

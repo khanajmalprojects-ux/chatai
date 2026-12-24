@@ -139,7 +139,7 @@ ErrorDocument 404 /404.html
     # Server-side and development-only directories. Every one of these is in
     # the web root, so without this rule a copied checkout leaks source, deploy
     # configs (scripts/deploy.conf) and database backups (backups/).
-    RewriteRule ^(includes|migrations|tools|tests|storage|docs|scripts|backups|node_modules|vendor|mcp-server)(/|$) - [R=404,L]
+    RewriteRule ^(includes|migrations|tools|tests|storage|docs|scripts|backups|browser_shots|node_modules|vendor|mcp-server)(/|$) - [R=404,L]
     # Dot-directories (.git, .claude, .superpowers, ...). Keep /.well-known
     # available for domain verification.
     RewriteRule (^|/)\.(?!well-known/) - [R=404,L]
