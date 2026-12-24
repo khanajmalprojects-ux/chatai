@@ -25,7 +25,7 @@ build step, no Composer, no npm.
    keys. Real environment variables win over `.env`.
 4. **Routing/protection:** `.htaccess` and `router.php` must block
    `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`,
-   `scripts/`, `backups/`, `browser_shots/`, dotfiles,
+   `scripts/`, `backups/`, dotfiles,
    dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`,
    archives, `.env`, and lookalike backups. Keep both in sync;
    `router_decide()` is pure and tested.
@@ -52,7 +52,7 @@ build step, no Composer, no npm.
 ## Running the tests
 
 ```bash
-# PHP regression suite (940 assertions)
+# PHP regression suite
 php tests/run.php
 
 # CSS/design checks (35 assertions)

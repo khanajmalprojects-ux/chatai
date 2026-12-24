@@ -1,6 +1,6 @@
 # chataiopensource
 
-A minimal, self-hosted LMArena-style comparison app with 10 ranked arenas (Text, Code, WebDev, Copilot, Vision, Search, Document, Text-to-Image, Image Edit, Text-to-Video). Submit a prompt, see two randomly selected free-tier models answer it blind side-by-side, and vote for the best response (A better, B better, Tie, or Both bad). Models are ranked per arena on Elo (K=32) and Bradley-Terry leaderboards with bootstrap confidence intervals.
+A minimal, self-hosted LMArena-style comparison app with 12 arenas: Text, Code, WebDev, Copilot, Vision, Search, Document, Text-to-Image, Image Edit, Text-to-Video, Agent, and Audio. Submit a prompt, see two randomly selected models answer it blind side-by-side, and vote for the best response (A better, B better, Tie, or Both bad). Models are ranked per arena on Elo (K=32) and Bradley-Terry leaderboards with bootstrap confidence intervals.
 
 ## Prerequisites
 
@@ -28,7 +28,8 @@ A minimal, self-hosted LMArena-style comparison app with 10 ranked arenas (Text,
    ```bash
    cp .env.example .env
    ```
-   Edit `.env` and fill in at least two API keys for the providers you want to use.
+   Built-in local demo models work without provider keys. Add keys for the
+   providers you want to include in the live model pool.
 
 3. **Initialize the database and apply every migration:**
    ```bash
@@ -58,6 +59,27 @@ A minimal, self-hosted LMArena-style comparison app with 10 ranked arenas (Text,
    add a new directory with anything sensitive in it, give it an `.htaccess` too —
    the pattern is one `Require all denied` per directory.
 5. Open `http://localhost:8000` in your browser.
+
+## Repository layout
+
+Public PHP entry pages stay at the repository root because their filenames
+define the site's routes. Supporting code is grouped by responsibility:
+
+```text
+api/          JSON endpoints called by the browser
+assets/       browser JavaScript, stylesheets, and icons
+includes/     shared PHP logic and page chrome
+migrations/   versioned database changes
+scripts/      deployment and scheduled-job scripts
+tests/        PHP and JavaScript regression/smoke suites
+tools/        CLI maintenance and operator tools
+docs/         deployment, operations, and archived project notes
+uploads/      runtime user images; never commit or overwrite on deploy
+```
+
+`index.php` is the battle page. `.htaccess` protects PHP source directories
+and maps clean page URLs to their root PHP files. `router.php` applies the same
+protection for local `php -S` runs.
 
 ## Arenas
 
@@ -143,10 +165,7 @@ table, and that state drives a circuit breaker:
   ran out of quota — those votes would otherwise land in the leaderboard as real
   signal.
 
-`GET api/admin.php?action=provider_health` (admin session required) reports which
-models are currently held back, for how long, and whether each is actually in
-rotation. A circuit on a deactivated or deleted model costs no battles, and the
-panel says so rather than crying wolf on every page load.
+Provider health and model maintenance are handled by CLI tools in `tools/`.
 
 ### Modes
 
@@ -184,69 +203,29 @@ Models are ranked using an Elo rating system with the following rules:
   composer; both models receive the same system prompt and the choice is stored on the vote
   row (`style_preset`, `style_prompt`) so future analytics can compare like-for-like.
 - **Vote feedback:** After voting you can tag reasons (e.g. "More coherent", "Fewer made-up
-  facts"). Reasons come from the `vote_reasons` table and are aggregated in the admin panel.
+  facts"). Reason choices come from the `vote_reasons` table and are stored against the voted battle.
 
 ## Design & motion
 
-The interface is two stylesheets. `assets/style.css` is the layout and component
-sheet. `assets/polish.css` is a second, additive layer loaded after it — it extends
-selectors, it never redefines them, so the two can be reasoned about separately.
-Every content page goes through `arena_head()`, which links both and injects one
-piece of markup.
+Public pages render through PHP. `includes/shell.php` calls `arena_head()` and
+loads the stylesheets in order: `assets/style.css`, `polish.css`,
+`responsive.css`, `tokens.css`, `base.css`, then `lumen-apply.css`. The last
+sheet contains the current visual theme; `polish.css` remains a separate layer
+with checks in `tests/polish_css.js`. Shared browser behavior lives in
+`assets/app.js` and page-specific scripts live in `assets/`.
 
-**The palette.** Seven hues, violet through red, as `--sp-violet` … `--sp-red`, with
-`--sp-spectrum` (a linear gradient) and `--sp-wheel` (a conic, for borders) built from
-them. Both themes restate every hue, and the dark values are brighter rather than
-different: a hue that works on `#f7f7f5` disappears into `#11110f`. `tests/polish_css.js`
-asserts the dark wheel is perceptually lighter, not merely unequal.
+`assets/lumen-apply.css` is the current theme layer and loads last. The legacy
+`assets/polish.css` layer remains under regression checks.
 
-**The aurora.** Three soft hue fields drift behind the page, from a single
-`aria-hidden` container in `arena_head()`. They are `position: fixed`, `z-index: 0`,
-`pointer-events: none`, with the content above them at `z-index: 1` — without that
-stacking order the glass surfaces below have nothing to blur.
-
-The softness is radial-gradient falloff, not `filter: blur()`. The two look the same;
-only one of them avoids a full-viewport repaint per frame. The drift animates
-`transform` and nothing else, so it stays on the compositor.
-
-**Blur.** `backdrop-filter` on the surfaces that actually have content passing
-underneath: sidebar, mobile header, toasts, dialogs, sticky toolbars. Where there is
-no `backdrop-filter` support, or where `prefers-reduced-transparency` is set, an
-`@supports` / media block swaps in an opaque surface — frosted text over a bare
-gradient is not frosted text, it is unreadable.
-
-**Motion.** All timing comes from five duration and four easing tokens, including a
-slight overshoot for things that appear. The gradient-bordered cards use a masked
-conic gradient, which is the only way to get a gradient border without adding a layout
-box; the ring is static until hover and rotates only while hovered, so at most one
-per screen is animating. The vote reveal runs a single spectrum sweep.
-
-Every looping animation is inside a `prefers-reduced-motion: no-preference` block —
-opt-in, not opt-out — and the `reduce` block freezes the aurora at an offset rather
-than deleting it, so the page keeps its depth. `prefers-reduced-motion: reduce`,
-`prefers-reduced-transparency: reduce`, `@supports not (backdrop-filter)` and
-`@media print` are all covered. Focus outlines are never removed; they are restyled.
+Motion and accessibility fallbacks are covered by the CSS suites. Shared theme,
+layout, responsive behavior, and visual overrides are kept in separate files so
+each layer has a clear role.
 
 ## Responsive
 
-`assets/responsive.css` is the third layer, after the polish sheet, and follows
-the same additive rule: every selector lives inside a media or feature query, so
-nothing in it can restyle the desktop. The base sheet already collapses the big
-grids, draws the sidebar and scrolls tables; this layer covers the rest:
-
-- the viewport floor drops from 320px to **280px** (foldable cover screens),
-  with `overflow-x: clip` — never `hidden`, which would break the sticky header;
-- form fields get a **16px floor under 760px**, because iOS Safari zooms into
-  anything smaller on focus and never zooms back out;
-- icon buttons grow to **44px on coarse pointers** without changing desktop density;
-- `space-between` rows (composer footer, toolbar actions) wrap under 560px;
-- `(hover: none)` cancels the card lifts and the spectrum ring, which would
-  otherwise stick after the first tap;
-- short landscape screens (`max-height: 480px`) get trimmed dialogs and heroes;
-- tables step down to tighter cells so admin tables swipe half as far.
-
-`tests/responsive_css.js` guards all of it, including the failure mode that
-matters: a renamed class turning a breakpoint into dead code.
+Responsive rules live in `assets/responsive.css`. The CSS suites check
+stylesheet wiring, reduced-motion behavior, responsive breakpoints, and dead
+selectors after class changes.
 
 ## Site chrome
 
@@ -288,11 +267,11 @@ to providers is bounded.
 tests/all.sh          # everything (PHP + JS)
 ```
 
-Eleven suites, 767 assertions:
+Core suites include:
 
 | Suite | Covers |
 |-------|--------|
-| `php tests/run.php` | .env parser, sanitisation, Elo maths, style resolution, migrations, data access, router hardening (incl. branded 404s), both ad tags' scoping, arena prompt caps, history windowing |
+| `php tests/run.php` | .env parser, sanitisation, Elo maths, style resolution, migrations, data access, router hardening (incl. branded 404s), ad-tag scoping, arena prompt caps, history windowing |
 | `php tests/probe_reasoning.php` | response extraction from reasoning models |
 | `php tests/fallback.php` | provider failure, cooldowns, circuit breaker, model substitution |
 | `tests/style-control.test.js` | the composer module |
@@ -300,20 +279,19 @@ Eleven suites, 767 assertions:
 | `tests/leaderboard_dom.js` | the leaderboard render, against a bundled fixture |
 | `tests/direct_dom.js` | the `max` / router path in Direct Chat |
 | `tests/vote_gate_dom.js` | whether a half-empty battle turn is allowed to be voted on |
-| `tests/admin_health_dom.js` | the provider health panel, incl. escaping provider text and the weak-password banner |
 | `tests/polish_css.js` | `assets/polish.css`: wiring, motion gating, accessibility escape hatches, and dead selectors |
 | `tests/responsive_css.js` | `assets/responsive.css`: viewport floor, touch targets, hover on touch, short landscape, and the same dead-selector guard |
 
-The two extra PHP suites and the five JS harnesses are separate files for a reason.
+The focused PHP suites and JS harnesses are separate files for a reason.
 `tests/run.php` cannot hold everything: the reasoning and fallback suites need to
 build their own throwaway database, and the JS harnesses have to *execute* the real
 client module against a DOM stub. `node --check` only parses, so it cannot catch a
 guard that reads state the page never set — which is the class of bug that actually
 bites in the client.
 
-The JS suites are skipped when `node` is absent and the two extra PHP suites when
-`sqlite3` is absent, with a printed notice rather than a silent pass. A suite that
-reports green without running is worse than one that reports missing.
+The JS suites are skipped when `node` is absent, with a printed notice rather
+than a silent pass. The PHP provider suites use PDO when available and the
+SQLite CLI fallback otherwise.
 
 `tests/run.php` and the other PHP suites use a throwaway database. One caveat worth
 knowing: the ad-scoping assertions `include` real page files into an output buffer,
@@ -330,9 +308,6 @@ not passing for an incidental reason, and it caught three real problems:
 - the keyless-model assertion in `tests/fallback.php` passed while testing the wrong
   layer, because the keyless model was also passed in as the model that "just
   failed" and so was excluded twice over;
-- `tests/admin_health_dom.js`'s first draft used a DOM stub whose `innerHTML` getter
-  returned text unchanged, so every escaping assertion passed no matter what
-  `assets/admin.js` did;
 - the ad-scoping checks originally matched against source formatting, where the page
   key is not the filename — they asserted the right thing about the wrong string.
 
@@ -377,7 +352,7 @@ There is one tag now, scoped to the read-only reference pages:
 - The **5gvci tag** (zone 11916272) is present only on the read-only reference
   pages — `about`, `blog`, `faq`, `datasets`, `how-it-works`, `leaderboard`,
   `search`, `privacy`, `terms` and `model` — and absent from all 14 pages that
-  render a model response, share a conversation or expose the admin console.
+  render a model response or share a conversation.
 
 A second tag that used to load on **every** page was removed. It broke the
 invariant the paragraph above exists to protect: a script in `<head>` can hook
@@ -410,9 +385,8 @@ Details of the tag:
 - **Security:** API keys remain strictly on the backend (`.env`) and are never
   exposed to the frontend. Database queries use prepared statements. Model and API
   data is rendered with DOM APIs, never `innerHTML`. The one place that does build
-  markup from provider text — the admin provider-health table — escapes it, and
-  `tests/admin_health_dom.js` exists because that string is the least-trusted one in
-  the system: it is whatever an upstream API chose to say.
+  markup from provider text is treated as untrusted input and rendered through
+  safe text APIs.
 - **Concurrency:** This app uses SQLite. While fine for light usage or a
   self-hosted instance, high concurrency setups might require adjusting SQLite busy
   timeouts or moving to a different database. Note that provider health is
@@ -422,8 +396,6 @@ Details of the tag:
 
 ## Before you deploy this
 
-- **Rotate `CHATAIOPS_ADMIN_PASSWORD`.** The shipped default is `change-me`, and an
-  empty value disables the admin panel entirely.
 - **Rotate any provider key that has been pasted into a chat log, issue tracker or
   commit.** They are compromised by having been shared, regardless of how the
   deployment itself is configured.
@@ -458,8 +430,7 @@ hosting works. The constraints that matter, checked against this codebase:
   `.htaccess`, `/.env` and `/database.db` are public.
 - **Set `CHATAIOPS_SITE_URL` to the real `https://` domain.** It is sent as the
   OpenRouter referer; the `localhost` default identifies the deployment to no
-  one. This is also the moment to set a long `CHATAIOPS_ADMIN_PASSWORD` — the
-  admin panel shows a banner while it is under 12 characters.
+  one.
 - **Timeouts.** Battles call two providers in parallel. `CHATAIOPS_LLM_TIMEOUT`
   defaults to 45s; if the plan caps `max_execution_time` at 30s (raise it in
   hPanel if you can), lower the LLM timeout to ~25s so a slow provider fails
@@ -627,47 +598,7 @@ Reveals the identities of the models that participated in a battle (only works a
   ```
 - **Status Codes:** `200 OK`, `400 Bad Request`, `403 Forbidden` (vote not cast yet), `404 Not Found`, `405 Method Not Allowed`.
 
-### 5. `GET api/admin.php?action=provider_health`
-
-Returns the provider circuit-breaker state, for the admin panel. Requires an admin
-session; every other mutating action additionally requires the CSRF token.
-
-- **Response (200 OK):**
-  ```json
-  {
-    "ok": true,
-    "pool": 35,
-    "usable": 35,
-    "affecting_rotation": 0,
-    "open": [
-      {
-        "model_id": 51,
-        "model_name": "#51 (deleted)",
-        "deleted": true,
-        "provider": "Inception",
-        "status": 402,
-        "error": "no credit",
-        "fail_count": 1,
-        "seconds_left": 1472,
-        "in_rotation": false
-      }
-    ]
-  }
-  ```
-  `pool` is how many models are battleable; `usable` is how many are not in
-  cooldown. `affecting_rotation` counts only the open circuits that are actually on
-  models being offered to visitors — a circuit on a deactivated or deleted model
-  costs no battles, and reporting those alongside live outages would train an admin
-  to ignore the panel.
-
-### 6. `POST api/admin.php`
-Handles administrative actions (e.g., login, adding/toggling models).
-- **Request Body (JSON):** Requires an `action` field and appropriate parameters.
-- **Status Codes:** `200 OK`, `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `405 Method Not Allowed`.
-- **GET actions:** `status` (login state), `models`, `votes`, `feedback_summary`
-  (aggregate of `vote_feedback` with per-reason counts and shares).
-
-### 7. `POST api/feedback.php`
+### 5. `POST api/feedback.php`
 Tags a decided battle with feedback reasons (idempotent per battle + reason).
 - **Request Body (JSON):**
   ```json
@@ -678,15 +609,15 @@ Tags a decided battle with feedback reasons (idempotent per battle + reason).
   ```
 - **Status Codes:** `200 OK`, `400 Bad Request`, `404 Not Found`, `409 Conflict` (battle not voted yet), `429 Too Many Requests`.
 
-### 8. `GET api/config.php`
+### 6. `GET api/config.php`
 Public client configuration: style presets, feedback reasons, and model categories.
 
-### 9. `POST api/upload.php` (multipart)
+### 7. `POST api/upload.php` (multipart)
 Accepts one image field (`image`, JPEG/PNG/WebP/GIF, size-capped) for Vision /
 Image-Edit battles. Returns `{ok, media:{id,url,mime}}`; the id is claimed by
 the next `api/chat.php` call via `media_ids`.
 
-### 10. `GET api/models.php` filters
+### 8. `GET api/models.php` filters
 Beyond `q` and `id`: `provider`, `license` (substring), `model_type`
 (chat/router/image/video), `max_price` (input $/1M), `min_context`, `ready`
 (1/0), `arena` (capability pre-filter). Codename models report their codename

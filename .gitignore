@@ -29,6 +29,8 @@ logs/
 
 # Local tooling / editor noise
 .claude/
+.devin/
+.freebuff/
 .vscode/
 .hallmark/
 .DS_Store
@@ -48,9 +50,8 @@ build/
 # scripts/deploy.conf.example is the committed template.
 scripts/deploy.conf
 
-# Local scratch: browser-test screenshots, model-list dumps, lint output.
+# Local scratch: model-list dumps and lint output.
 # scripts/deploy.sh excludes these from releases too.
-browser_shots/
 live_models.json
 lint-*.txt
 

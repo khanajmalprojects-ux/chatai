@@ -62,15 +62,11 @@ EXCLUDES=(
   ':(exclude)tests'
   ':(exclude)docs'
   ':(exclude)backups'
-  ':(exclude)browser_shots'
   ':(exclude).claude'
-  ':(exclude)frontend'
   ':(exclude)live_models.json'
   ':(exclude)README.md'
-  ':(exclude)HANDOFF.md'
   ':(exclude)CLAUDE.md'
   ':(exclude)SECURITY.md'
-  ':(exclude)AUDIT.md'
   ':(exclude)lint-next.txt'
   ':(exclude)skills-lock.json'
   ':(exclude).env.example'
@@ -212,7 +208,7 @@ LEAK=""
 while IFS= read -r p; do
   [ -z "$p" ] && continue
   case "$p" in
-    tests/*|tests|.env*|database.db|*.db|*.bak|docs/*|docs|frontend/*|frontend|live_models.json|.claude/*|.git/*|README.md|HANDOFF.md|CLAUDE.md|SECURITY.md|AUDIT.md|lint-next.txt|skills-lock.json|.env.example|.vscode/*|.hallmark/*|.hostinger/*|.superpowers/*|.freebuff/*)
+    tests/*|tests|.env*|database.db|*.db|*.bak|docs/*|docs|live_models.json|.claude/*|.git/*|README.md|CLAUDE.md|SECURITY.md|lint-next.txt|skills-lock.json|.env.example|.vscode/*|.hallmark/*|.hostinger/*|.superpowers/*|.freebuff/*)
       LEAK="$p"$'\n'"$LEAK"
       ;;
   esac
@@ -222,7 +218,7 @@ if [ -n "$LEAK" ]; then
   printf '%s' "$LEAK" >&2
   exit 1
 fi
-say "archive verified: no database.db / .env / tests / docs / frontend / .claude"
+say "archive verified: no database.db / .env / tests / docs / .claude"
 
 # The runtime files DEPLOY.md's upload set requires must be present.
 MISSING=""

@@ -208,7 +208,7 @@ if (!function_exists('access_code_for_payment')) {
 
 if (!function_exists('access_codes_list')) {
     /**
-     * All access codes for the admin panel, newest first.
+     * All access codes for operator tooling, newest first.
      *
      * @return array<int,array{code:string,status:string,activated_at:?string}>
      */

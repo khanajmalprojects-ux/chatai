@@ -93,13 +93,13 @@ Key flows:
 1. `style.css` — base system, tokens, layout.
 2. `polish.css` — legacy additive design layer (aurora, spectrum rings, glass). Pinned by `tests/polish_css.js` — do not strip its required features.
 3. `responsive.css` — breakpoint behavior.
-4. `tokens.css` + `base.css` — Hallmark scaffold.
+4. `assets/tokens.css` + `assets/base.css` — Hallmark scaffold.
 5. `assets/lumen-apply.css` — **current design layer**, loaded last.
 
 Other assets: `favicon.svg`, `icons.svg`.
 
 ### `tests/`
-- `run.php` — PHP regression suite (**923 assertions** at last run) against a throwaway SQLite DB. Exit non-zero on failure.
+- `run.php` — PHP regression suite against a throwaway SQLite DB. Exit non-zero on failure.
 - `polish_css.js` — node static checks for CSS layers (**35 assertions**).
 - `smoke.php` — HTTP smoke test against a scratch DB + `php -S` (59 URLs, expected statuses, PHP diagnostic scan).
 - `fallback.php`, `probe_reasoning.php` — provider fallback / reasoning parsing suites. Both build throwaway DB via PDO (no sqlite3 CLI required).
@@ -120,7 +120,7 @@ Other assets: `favicon.svg`, `icons.svg`.
 - `robots.txt`, `sitemap.xml`, `ads.txt`, `manifest.webmanifest`, `sw.js`.
 - `docs/` — `DEPLOY.md` (full runbook), `HUMAN_TODO.md`, `BUILD_STATE.md`, `AUTOMATION.md`, `REVIEW.md`, `launch-copy.md`.
 - `backups/` — local DB dumps and site archives. **Never deploy; keep outside the web root.**
-- `frontend/` was retired (Next.js removed). The PHP app is the only frontend.
+- The PHP app is the only maintained frontend.
 - `.claude/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` — tooling (ignore in normal work).
 
 ---
@@ -154,7 +154,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 - **Surfaces:** white cards with 1px edge, 8px radius, subtle hover shadow. No glass blur, no spectrum gradients, no glow.
 
 ### Layers
-- `tokens.css` / `base.css` are the Hallmark scaffold; `lumen-apply.css` maps the design onto the app's tokens and overrides the legacy `polish.css` tells at runtime.
+- `assets/tokens.css` / `assets/base.css` are the Hallmark scaffold; `assets/lumen-apply.css` maps the design onto the app's tokens and overrides the legacy `assets/polish.css` layer at runtime.
 - Legacy `polish.css` features (aurora, spectrum rings, glass) stay because `tests/polish_css.js` pins them, but `lumen-apply.css` neutralizes them visually.
 - `ASSET_VERSION` in `includes/shell.php` stamps CSS/JS URLs (`?v=4`); bump it when assets change.
 
@@ -179,7 +179,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 1. **Zero build steps.** Pure PHP + Vanilla JS + CSS. No npm/Composer/webpack.
 2. **PHP 8+.** Strict typing where appropriate; use `json_response()` / `json_error()`; declare helper functions **before** the first response call (response helpers call `exit`; PHP does not hoist conditionally declared functions).
 3. **Environment:** secrets in `.env` (copy `.env.example`). Never commit API keys. Real environment variables win over `.env`.
-4. **Routing/protection:** `.htaccess` and `router.php` must block `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`, `scripts/`, `backups/`, `browser_shots/`, dotfiles, dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`, archives, `.env`, and lookalike backups. Keep both in sync; `router_decide()` is pure and tested.
+4. **Routing/protection:** `.htaccess` and `router.php` must block `includes/`, `migrations/`, `tests/`, `tools/`, `storage/`, `docs/`, `scripts/`, `backups/`, dotfiles, dot-directories (except `.well-known`), `database.db*`, `*.sql`, `*.conf`, archives, `.env`, and lookalike backups. Keep both in sync; `router_decide()` is pure and tested.
 5. **State-changing APIs:** call `require_proxy()` (when `CHATAIOPS_PROXY_SECRET` is set), validate input, rate-limit where applicable, use prepared statements only (no string interpolation into SQL). Admin panel was retired; admin CLI tools live in `tools/`.
 6. **DB:** use `includes/db.php` helpers (`db_exec`, `db_row`, `db_all`) so both `pdo_sqlite` and `CliSqlite` work. For a health probe use `db()` inside `try/catch` (not `get_db()`, which exits with its own 500). Schema changes = new migration file, applied via `migrate.php`.
 7. **Tests:** run `php tests/run.php` and `node tests/polish_css.js` after changes; for deploy checks also run `php tests/smoke.php` and `bash tests/all.sh`. Pages return 200, APIs return JSON; both mock (`local://mock`) and live modes must work.
@@ -193,7 +193,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 
 - **Start server:** `php -S localhost:8000 router.php` (router is mandatory; bare `php -S` ignores `.htaccess`)
 - **Init/migrate DB:** `sqlite3 database.db < schema.sql && php migrate.php`; status: `php migrate.php --status`
-- **Run PHP tests:** `php tests/run.php` (923 assertions)
+- **Run PHP tests:** `php tests/run.php`
 - **Run CSS/design checks:** `node tests/polish_css.js` (35 assertions)
 - **HTTP smoke test:** `php tests/smoke.php`
 - **All suites:** `bash tests/all.sh`
@@ -254,7 +254,7 @@ Core helper `includes/threads.php`: `threads_create`, `threads_list`, `threads_g
 ### Test baseline (2026-12-22)
 | Suite | Command | Result |
 |---|---|---|
-| PHP regression | `php tests/run.php` | 923 assertions passed |
+| PHP regression | `php tests/run.php` | passed |
 | CSS/design | `node tests/polish_css.js` | 35 assertions passed |
 | HTTP smoke | `php tests/smoke.php` | 59 URLs, 0 failures |
 | Provider fallback | `php tests/fallback.php` | 37 assertions passed |

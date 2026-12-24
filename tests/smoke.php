@@ -12,6 +12,17 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../includes/env.php';
+
+function proxy_header(): array
+{
+    $secret = (string) (env('CHATAIOPS_PROXY_SECRET') ?? '');
+    if ($secret === '') {
+        return [];
+    }
+    return ['X-CHATAI-PROXY: ' . $secret];
+}
+
 function curl_http_code(string $url, int $timeout = 30, string $method = 'GET'): int
 {
     $ch = curl_init($url);
@@ -21,6 +32,10 @@ function curl_http_code(string $url, int $timeout = 30, string $method = 'GET'):
     if ($method === 'POST') {
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, '');
+    }
+    $headers = proxy_header();
+    if ($headers !== []) {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
     }
     curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -36,6 +51,10 @@ function curl_body(string $url, string $method = 'GET'): string
     if ($method === 'POST') {
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, '');
+    }
+    $headers = proxy_header();
+    if ($headers !== []) {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
     }
     $body = curl_exec($ch);
     curl_close($ch);

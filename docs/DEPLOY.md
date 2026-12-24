@@ -43,10 +43,6 @@ For a host where the site has not been deployed yet. No `database.db`, no
 
 ## Before you start
 
-- **Set the admin password** — `CHATAIOPS_ADMIN_PASSWORD` is not read by any
-  code in this app and has no `change-me` default; it is a leftover key. If
-  you add an admin interface of your own, generate a strong random value
-  (`openssl rand -base64 24`) and set it in `.env` yourself.
 - **Set the real origin** — `CHATAIOPS_SITE_URL` in `.env` must be your live
   `https://<domain>`. This is sent to LLM providers as the `HTTP-Referer`
   header.
@@ -145,10 +141,9 @@ configuration that has no business in a public web root.
 | `.claude/` | Agent config, skills, local settings. Not needed at runtime; may contain local-only paths. |
 | `tests/` | The regression suite. `tests/run.php` is CLI-only, but the directory has no reason to be web-reachable. |
 | `docs/` | Deploy notes, launch copy, internal docs. Contains no secrets, but it is not part of the site. |
-| `README.md`, `HANDOFF.md`, `.env.example` | Not required at runtime. `.env.example` is a template, not a config. |
+| `README.md`, `.env.example` | Not required at runtime. `.env.example` is a template, not a config. |
 | `database.db.bak-*`, `.env.bak-*` | Secret copies of the database and the credentials. Never upload these. |
 | `live_models.json` | Local scratch from a model sync. Regenerated, not shipped. |
-| `frontend/` | Retired source path. No app files remain; Apache and `router.php` block the path so stale files from an older deployment stay private. |
 | `.git/`, `.vscode/`, `.hallmark/`, `.hostinger/`, `.superpowers/`, `.freebuff/` | Local tooling and agent state. `.hallmark/salt` is a local secret; none of it is needed at runtime. |
 
 The per-directory `.htaccess` deny rules (`includes/`, `migrations/`,
@@ -283,7 +278,7 @@ Explicitly **not** in the upload:
 | `.env` | Live credentials. Step 2 already diffed it; you add missing keys in place. |
 | `uploads/` (any file in it) | User images referenced by live pages. |
 | `backups/` | Host-local. Never part of a release. |
-| `tests/`, `docs/`, `.claude/`, `live_models.json`, retired `frontend/`, `.git/`, `.vscode/` | Development-only; see the first-install allowlist. |
+| `tests/`, `docs/`, `.claude/`, `live_models.json`, `.git/`, `.vscode/` | Development-only; see the first-install allowlist. |
 
 ## 4. Migrate on the host
 
@@ -403,7 +398,6 @@ for u in \
   "https://chataiopensource.com/scripts/deploy.conf" \
   "https://chataiopensource.com/backups/" \
   "https://chataiopensource.com/docs/DEPLOY.md" \
-  "https://chataiopensource.com/frontend/" \
   "https://chataiopensource.com/.git/config" ; do
   printf "%-70s %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u")"
 done
@@ -420,7 +414,7 @@ done
 | `/tools/*.php` | 403/404 | Background scripts. |
 | `/scripts/deploy.conf` | 403/404 | Real host/user deploy config. |
 | `/backups/*` | 403/404 | Local database dumps and site archives. Keep this folder outside `public_html` too. |
-| `/docs/*`, `/frontend/*` | 403/404 | Internal docs and any stale files from the retired frontend path. |
+| `/docs/*` | 403/404 | Internal docs. |
 
 Also confirm the response body is empty for anything that returns 403 — a
 403 that still echoes the file's contents is not a denial. And confirm the

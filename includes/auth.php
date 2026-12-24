@@ -126,6 +126,21 @@ if (!function_exists('auth_logout')) {
     }
 }
 
+if (!function_exists('auth_delete_account')) {
+    /**
+     * Delete the logged-in user's account and revoke their access codes.
+     *
+     * @return array{ok:bool,error?:string}
+     */
+    function auth_delete_account(int $userId): array
+    {
+        db_exec('DELETE FROM users WHERE id = ?', [$userId]);
+        db_exec('UPDATE access_codes SET user_id = NULL, status = \'revoked\' WHERE user_id = ?', [$userId]);
+        auth_logout();
+        return ['ok' => true];
+    }
+}
+
 if (!function_exists('auth_user_redeem_code')) {
     /**
      * Redeem a code for the logged-in user (portable). Returns ok:true, or

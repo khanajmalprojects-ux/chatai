@@ -110,7 +110,7 @@
             setStatusRow(
                 noData
                     ? `No rated battles in this category yet. Vote in battles with a category selected to build this leaderboard.`
-                    : (query ? `No models match “${state.query.trim()}”.` : 'No models are available yet. Add them from the admin panel.'),
+                    : (query ? `No models match “${state.query.trim()}”.` : 'No models are available yet.'),
                 Boolean(query)
             );
             updateMeta(query, models);

@@ -322,8 +322,8 @@ if (!function_exists('arena_head')) {
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/style.css')) ?>">
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/polish.css')) ?>">
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/responsive.css')) ?>">
-    <link rel="stylesheet" href="<?= arena_escape(arena_asset('tokens.css')) ?>">
-    <link rel="stylesheet" href="<?= arena_escape(arena_asset('base.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/tokens.css')) ?>">
+    <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/base.css')) ?>">
     <link rel="stylesheet" href="<?= arena_escape(arena_asset('assets/lumen-apply.css')) ?>">
     <script src="<?= arena_escape(arena_asset('assets/app.js')) ?>" defer></script>
     <?= $extra ?><?= $deferredAds ?>

@@ -1,14 +1,14 @@
-/* Hallmark · shape: kept (app screens) · genre: modern-minimal · theme: Minimal (requested Next.js/Vercel look) · redesign: full
+/* Hallmark · shape: kept (app screens) · genre: modern-minimal · theme: Minimal · redesign: full
  * hero: n/a (app scope) · nav: kept sidebar, restyled · footer: kept, restyled · imagery: none · signature: the near-black primary action on light paper
  * axes: light/clean/grotesk · posture: restrained · contrast: pass · fold: n/a · v2.0.0 */
 /* Hallmark · pre-emit critique: P_light H_ok E_ok S_ok R_ok V_ok · weakest: T_, strips the dark serif/brass system to a light, hairline, Geist-first tool look */
 
 /* ==========================================================================
-   chataiopensource / Next.js-style integration
+   chataiopensource / PHP-rendered app integration
    --------------------------------------------------------------------------
    Loaded LAST, after style.css, polish.css, responsive.css, tokens.css and
    base.css, so it is the final word on the palette, type and chrome. It maps a
-   Vercel/Next.js-like system onto this app's own token names: light paper,
+   minimal neutral system onto this app's own token names: light paper,
    near-black ink, one black primary action, hairline borders, Geist type.
    Content and wiring are untouched. Floor rules (focus outlines, overflow-x
    clip, reduced motion) are carried by base.css.

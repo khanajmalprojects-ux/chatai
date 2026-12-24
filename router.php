@@ -52,9 +52,8 @@ if (!function_exists('router_decide')) {
 
         // Server-side and development-only directories (mirrors the .htaccess
         // mod_rewrite rule). docs/, scripts/ and backups/ contain deploy notes,
-        // server config and database dumps. The retired frontend path stays
-        // blocked so a stale deployment cannot expose old source files.
-        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|frontend|browser_shots|node_modules|vendor|mcp-server)(/|$)#', $path) === 1) {
+        // server config and database dumps.
+        if (preg_match('#^/(includes|migrations|tools|tests|storage|docs|scripts|backups|node_modules|vendor|mcp-server)(/|$)#', $path) === 1) {
             return [true, 404, 'Not found.'];
         }
 
